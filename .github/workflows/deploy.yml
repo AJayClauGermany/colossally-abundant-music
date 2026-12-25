@@ -17,8 +17,17 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # This repository names commits with SHA-256, which actions/checkout cannot fetch, so git does it directly.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          auth="http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c "$auth" clone -q --no-checkout --depth 1 "$REPO" .
+          git -c "$auth" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -27,7 +36,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
@@ -43,4 +52,4 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
