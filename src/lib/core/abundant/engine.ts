@@ -126,6 +126,18 @@ export interface AbundantSong {
   key: string;
 }
 
+/**
+ * Listening balance. The original leaves every part at full volume and pans the bass hard to one side, relying on
+ * the listener's synth to sort it out. Its own MIDI export is untouched by this.
+ */
+const BALANCE: Record<VoiceLine, { vol: number; width: number }> = {
+  melody: { vol: 0.95, width: 0.35 },
+  inner1: { vol: 0.74, width: 1.3 },
+  inner2: { vol: 0.7, width: 1.6 },
+  bass: { vol: 0.88, width: 0.1 },
+  percussion: { vol: 0.82, width: 0 },
+};
+
 const LINE_LABEL: Record<VoiceLine, string> = {
   melody: 'Melody',
   inner1: 'Inner 1',
@@ -137,6 +149,8 @@ const LINE_LABEL: Record<VoiceLine, string> = {
 export function composeAbundant(seed: number, overrides: Settings = {}): AbundantSong {
   return translate(runAbundant(seed, overrides));
 }
+
+const spread = (line: VoiceLine, pan: number) => 0.5 + (pan - 0.5) * BALANCE[line].width;
 
 function translate(raw: AbundantRaw): AbundantSong {
   const { module, data, info, length } = raw;
@@ -159,8 +173,8 @@ function translate(raw: AbundantRaw): AbundantSong {
         name: one ? 'Percussion' : `${LINE_LABEL[line]} ${'ABC'[i]}`,
         program: map?.program ?? 0,
         ...(one ? { drums: true } : {}),
-        vol: multi(one ? 'percussionVolumeMultiplier' : `${line}VolumeMultipliers`, i, 1),
-        pan: { melody: 20, inner1: 80, inner2: 60, bass: 110, percussion: 64 }[line] / 127,
+        vol: Math.min(1, BALANCE[line].vol * multi(one ? 'percussionVolumeMultiplier' : `${line}VolumeMultipliers`, i, 1)),
+        pan: spread(line, { melody: 20, inner1: 80, inner2: 60, bass: 110, percussion: 64 }[line] / 127),
         reverb: multi(one ? 'percussionReverbSend' : `${line}ReverbSends`, i, 0.1),
         chorus: multi(one ? 'percussionChorusSend' : `${line}ChorusSends`, i, 0.1),
         auto: {},
@@ -197,9 +211,15 @@ function translate(raw: AbundantRaw): AbundantSong {
       if (voice) {
         const name = m[2] === 'Pan' ? 'pan' : m[2] === 'FilterF' ? 'filter' : 'q';
         const list = (voice.auto![name] ??= []);
-        if (!list.length || list[list.length - 1][1] !== e.value) list.push([e.time, e.value]);
+        // The engine's Q control rests at 1 and gets sharper downwards.
+        const v = name === 'q' ? 1 - e.value : name === 'pan' ? spread(line, e.value) : e.value;
+        if (!list.length || Math.abs(list[list.length - 1][1] - v) > 0.004) list.push([e.time, v]);
       }
     }
+  }
+  for (const line of VOICE_LINES) for (const v of lines[line].voices!) {
+    // Controls that never move add nothing.
+    for (const [k, rest] of [['pan', v.pan], ['filter', 1], ['q', 0]] as const) if (v.auto![k]?.every(([, x]) => Math.abs(x - rest) < 0.02)) delete v.auto![k];
   }
   for (const line of VOICE_LINES) lines[line].notes.sort((a, b) => a.t - b.t || a.p - b.p);
 
