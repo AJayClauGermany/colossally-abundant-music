@@ -1,0 +1,471 @@
+/** The one shared state of the page: the document, its results, and what is playing. */
+import '../core/nodes';
+import { addNode, canLink, link, pack, paramOf, paste, patchNode, readDoc, remove, setParam, slim, takeApart, tidy, unpack, vary, type Link, type VaryOptions } from '../core/doc';
+import { getDef, type Doc, type GEdge, type GNode, type TrackMix } from '../core/graph';
+import { abundantDoc } from '../core/presets';
+import type { Preview } from '../core/preview';
+import { clamp } from '../core/theory';
+import type { Song, Track } from '../core/types';
+import { Player, type PlayerState } from '../audio/player';
+import type { NodeInfo } from './engine.worker';
+import { EngineClient } from './worker-client';
+
+export type View = 'song' | 'nodes' | 'explore';
+export type Dialog = null | 'start' | 'export' | 'help' | 'settings';
+export interface Saved {
+  id: string;
+  name: string;
+  at: number;
+  data: string;
+}
+interface Snapshot {
+  doc: Doc;
+  tag: string;
+  at: number;
+}
+
+const store = {
+  get<T>(k: string, or: T): T {
+    try {
+      const s = localStorage.getItem(`cam.${k}`);
+      return s === null ? or : (JSON.parse(s) as T);
+    } catch {
+      return or;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(`cam.${k}`, JSON.stringify(v));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+class App {
+  doc = $state.raw<Doc>(abundantDoc());
+  view = $state<View>('song');
+  dialog = $state<Dialog>(null);
+  /** Which Abundant Music node the settings window is open for */ settingsFor = $state<string | null>(null);
+  selection = $state.raw<string[]>([]);
+  info = $state.raw<Record<string, NodeInfo>>({});
+  previews = $state.raw<Record<string, Record<string, Preview>>>({});
+  /** The finished piece */ song = $state.raw<Song | null>(null);
+  /** What the player has loaded: the song, or a single node being listened to */ heard = $state.raw<Song | null>(null);
+  listening = $state.raw<{ node: string; port?: string; /** A variation being tried out instead of a node */ trial?: Song; label?: string } | null>(null);
+  busy = $state(false);
+  player = $state<PlayerState>({ playing: false, loading: null });
+  beat = $state(0);
+  volume = $state(store.get('volume', 0.85));
+  repeat = $state(store.get('repeat', false));
+  loop = $state.raw<[number, number] | null>(null);
+  mixerOpen = $state(false);
+  toast = $state<{ text: string; undo?: boolean } | null>(null);
+  theme = $state<'auto' | 'light' | 'dark'>(store.get('theme', 'auto'));
+  systemDark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
+  library = $state.raw<Saved[]>(store.get('library', []));
+  seeds = $state.raw<string[]>(store.get('seeds', []));
+  /** Bumped when the canvas should show everything again. */ fit = $state(0);
+
+  private past = $state.raw<Snapshot[]>([]);
+  private future = $state.raw<Doc[]>([]);
+  readonly nodes = $derived(new Map(this.doc.nodes.map((n) => [n.id, n])));
+  readonly wired = $derived(new Map(this.doc.edges.map((e) => [`${e.to}.${e.toPort}`, e])));
+  readonly dark = $derived(this.theme === 'auto' ? this.systemDark : this.theme === 'dark');
+  readonly canUndo = $derived(this.past.length > 0);
+  readonly canRedo = $derived(this.future.length > 0);
+  readonly composer = $derived(this.doc.nodes.find((n) => n.type === 'abundant'));
+  readonly problems = $derived(this.doc.nodes.filter((n) => this.info[n.id]?.error));
+
+  readonly engine = new EngineClient();
+  readonly audio = new Player();
+  private running = false;
+  private again = false;
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    this.audio.onstate = (s) => (this.player = s);
+    this.audio.setVolume(this.volume ** 1.5);
+    this.audio.repeat = this.repeat;
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => (this.systemDark = e.matches));
+    const draw = () => {
+      const b = this.audio.position;
+      if (Math.abs(b - this.beat) > 0.004) this.beat = b;
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+    this.openStart();
+    addEventListener('hashchange', () => this.openHash() && (location.hash = ''));
+  }
+
+  // ---------------------------------------------------------------- opening and saving
+
+  private openHash(): boolean {
+    const h = new URLSearchParams(location.hash.slice(1));
+    try {
+      const packed = h.get('song');
+      if (packed) {
+        this.open(unpack(packed));
+        return true;
+      }
+      const seed = h.get('seed');
+      if (seed !== null) {
+        this.open(abundantDoc(seed));
+        return true;
+      }
+    } catch {
+      this.say('That link is damaged, so it could not be opened');
+    }
+    return false;
+  }
+  private openStart() {
+    if (!this.openHash()) {
+      const saved = store.get<unknown>('doc', null);
+      let d = abundantDoc();
+      if (saved) {
+        try {
+          d = readDoc(saved);
+        } catch {
+          /* start fresh */
+        }
+      }
+      this.doc = d;
+      this.evaluate();
+    } else history.replaceState(null, '', location.pathname + location.search);
+    this.view = store.get('view', 'song');
+  }
+  setView(v: View) {
+    this.view = v;
+    store.set('view', v);
+  }
+  /** Swaps in a whole new document. */
+  open(doc: Doc, keepPast = false) {
+    if (keepPast) this.commit(doc);
+    else {
+      this.past = [];
+      this.future = [];
+      this.doc = doc;
+      this.evaluate();
+    }
+    this.selection = [];
+    this.loop = this.audio.loop = null;
+    this.stopListening(false);
+    this.audio.stop();
+    this.fit++;
+  }
+  save(name = this.doc.name) {
+    this.doc = { ...this.doc, name };
+    const old = this.library.find((s) => s.name === name);
+    const item: Saved = { id: old?.id ?? crypto.randomUUID(), name, at: Date.now(), data: pack(this.doc) };
+    const next = [item, ...this.library.filter((s) => s !== old)];
+    if (!store.set('library', next)) return this.say('Your browser’s storage is full. Delete a saved song or export this one.');
+    this.library = next;
+    this.say(`Saved “${name}”`);
+  }
+  forget(id: string) {
+    this.library = this.library.filter((s) => s.id !== id);
+    store.set('library', this.library);
+  }
+  openSaved(s: Saved) {
+    this.open(unpack(s.data), true);
+    this.say(`Opened “${s.name}”`, true);
+  }
+  shareLink(): string {
+    const d = this.doc;
+    const base = location.origin + location.pathname;
+    const plain = d.nodes.length === 3 && this.composer && !Object.keys((paramOf(this.composer, 'settings') as object) ?? {}).length && !Object.keys(d.mix).length;
+    const seed = d.nodes.find((n) => n.type === 'seed');
+    if (plain && seed && d.nodes.some((n) => n.type === 'output' && !Object.keys(slim(d).nodes.find((x) => x.id === n.id)!.params).length)) return `${base}#seed=${encodeURIComponent(paramOf(seed, 'value'))}`;
+    return `${base}#song=${pack(d)}`;
+  }
+  say(text: string, undo = false) {
+    clearTimeout(this.toastTimer);
+    this.toast = { text, undo };
+    this.toastTimer = setTimeout(() => (this.toast = null), undo ? 7000 : 4000);
+  }
+
+  // ---------------------------------------------------------------- editing
+
+  /** Every change goes through here. Quick changes with the same tag share one undo step. */
+  commit(doc: Doc, tag = '') {
+    if (doc === this.doc) return;
+    const now = Date.now();
+    const last = this.past[this.past.length - 1];
+    if (!(tag && last && last.tag === tag && now - last.at < 1200)) this.past = [...this.past.slice(-150), { doc: this.doc, tag, at: now }];
+    else last.at = now;
+    this.future = [];
+    const music = doc.nodes !== this.doc.nodes || doc.edges !== this.doc.edges;
+    this.doc = doc;
+    if (music) this.evaluate();
+    else this.autosave();
+  }
+  undo() {
+    const last = this.past[this.past.length - 1];
+    if (!last) return;
+    this.past = this.past.slice(0, -1);
+    this.future = [...this.future, this.doc];
+    this.doc = last.doc;
+    this.toast = null;
+    this.evaluate();
+    this.applyMix();
+  }
+  redo() {
+    const next = this.future[this.future.length - 1];
+    if (!next) return;
+    this.future = this.future.slice(0, -1);
+    this.past = [...this.past, { doc: this.doc, tag: '', at: 0 }];
+    this.doc = next;
+    this.evaluate();
+    this.applyMix();
+  }
+  param(id: string, key: string): any {
+    const n = this.nodes.get(id);
+    return n && paramOf(n, key);
+  }
+  set(id: string, key: string, value: unknown) {
+    this.commit(setParam(this.doc, id, key, value), `${id}.${key}`);
+  }
+  patch(id: string, patch: Partial<GNode>, tag = '') {
+    this.commit(patchNode(this.doc, id, patch), tag);
+  }
+  add(type: string, x: number, y: number, params: Record<string, unknown> = {}): GNode {
+    const [d, n] = addNode(this.doc, type, x, y, params);
+    this.commit(d);
+    this.selection = [n.id];
+    return n;
+  }
+  /** Adds a node and wires it to a loose cable end. */
+  addLinked(type: string, x: number, y: number, make: (id: string) => Link) {
+    const [d, n] = addNode(this.doc, type, x, y);
+    this.commit(link(d, make(n.id)));
+    this.selection = [n.id];
+  }
+  link(l: Link) {
+    if (canLink(this.doc, l)) this.commit(link(this.doc, l));
+  }
+  remove(nodes: string[], edges: string[] = []) {
+    if (!nodes.length && !edges.length) return;
+    this.commit(remove(this.doc, nodes, edges));
+    this.selection = this.selection.filter((id) => !nodes.includes(id));
+    if (this.listening && nodes.includes(this.listening.node)) this.stopListening();
+  }
+  move(at: Record<string, { x: number; y: number }>) {
+    this.commit({ ...this.doc, nodes: this.doc.nodes.map((n) => (at[n.id] ? { ...n, x: Math.round(at[n.id].x), y: Math.round(at[n.id].y) } : n)) });
+  }
+  tidy() {
+    this.commit(tidy(this.doc));
+    this.fit++;
+  }
+  duplicate(ids = this.selection) {
+    const [d, made] = paste(this.doc, this.doc.nodes.filter((n) => ids.includes(n.id)), this.doc.edges);
+    this.commit(d);
+    this.selection = made;
+  }
+  paste(text: string) {
+    try {
+      const c = JSON.parse(text) as { cam: GNode[]; edges: GEdge[] };
+      if (!Array.isArray(c.cam)) return false;
+      const clean = readDoc({ nodes: c.cam, edges: c.edges });
+      const [d, made] = paste(this.doc, clean.nodes, clean.edges);
+      this.commit(d);
+      this.selection = made;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  copyText(): string {
+    const ids = new Set(this.selection);
+    return JSON.stringify({ cam: this.doc.nodes.filter((n) => ids.has(n.id)), edges: this.doc.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) });
+  }
+  takeApart(id: string) {
+    this.commit(takeApart(this.doc, id));
+    this.fit++;
+    this.say('Every part now has its own wire. Drop any node onto one.', true);
+  }
+  /** Rolls new dice for a node, or for the whole piece when no id is given. */
+  roll(id?: string) {
+    const big = () => 1 + Math.floor(Math.random() * 999999);
+    const free = (n: GNode, k: string) => !this.wired.has(`${n.id}.${k}`);
+    this.commit({
+      ...this.doc,
+      nodes: this.doc.nodes.map((n) => {
+        if ((id && n.id !== id) || (!id && n.locked)) return n;
+        const p = { ...n.params };
+        for (const [k, d] of Object.entries(getDef(n.type)?.params ?? {})) if (free(n, k) && (d.kind === 'seed' || (n.type === 'seed' && k === 'value'))) p[k] = n.type === 'seed' ? String(big()) : big();
+        return { ...n, params: p };
+      }),
+    });
+  }
+  vary(seed: number, o: VaryOptions) {
+    return vary(this.doc, seed, o);
+  }
+  /** Where the main seed of the piece lives. */
+  readonly mainSeed = $derived.by((): { id: string; key: string } | null => {
+    const c = this.composer;
+    if (c) {
+      const w = this.wired.get(`${c.id}.seed`);
+      if (!w) return { id: c.id, key: 'seed' };
+      const src = this.nodes.get(w.from);
+      if (src?.type === 'seed') return { id: src.id, key: 'value' };
+    }
+    const s = this.doc.nodes.find((n) => n.type === 'seed');
+    return s ? { id: s.id, key: 'value' } : null;
+  });
+  setSeed(text: string) {
+    const m = this.mainSeed;
+    if (!m) return;
+    const old = String(this.param(m.id, m.key));
+    if (old === text) return;
+    this.rememberSeed(old);
+    this.rememberSeed(text);
+    this.set(m.id, m.key, m.key === 'value' ? text : Math.abs(parseInt(text, 10)) || 0);
+  }
+  rememberSeed(s: string) {
+    if (!s || this.seeds[0] === s) return;
+    this.seeds = [s, ...this.seeds.filter((x) => x !== s)].slice(0, 40);
+    store.set('seeds', this.seeds);
+  }
+
+  // ---------------------------------------------------------------- running the graph
+
+  private autosave() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => store.set('doc', slim(this.doc)), 400);
+  }
+  evaluate() {
+    this.autosave();
+    if (this.running) {
+      this.again = true;
+      return;
+    }
+    void this.evalLoop();
+  }
+  private async evalLoop() {
+    this.running = true;
+    const slow = setTimeout(() => (this.busy = true), 150);
+    do {
+      this.again = false;
+      const doc = this.doc;
+      const r = await this.engine.ask({ op: 'eval', doc: { nodes: doc.nodes, edges: doc.edges } });
+      if (r.error || !r.nodes) {
+        this.say(r.error ?? 'Something went wrong while composing');
+        break;
+      }
+      const pv: typeof this.previews = {};
+      for (const [id, n] of Object.entries(r.nodes)) pv[id] = n.previews ?? this.previews[id] ?? {};
+      this.previews = pv;
+      this.info = r.nodes;
+      if (r.song !== undefined) {
+        this.song = r.song;
+        // A loop around a section that no longer exists would only confuse.
+        const l = this.loop;
+        if (l && !this.song?.timing.sections.some((s) => s.t === l[0] && s.t + s.d === l[1])) this.setLoop(null);
+      }
+      if (this.listening) await this.hearNode();
+      else if (r.song !== undefined) {
+        this.heard = this.song;
+        await this.audio.setSong(this.song, this.levels);
+      }
+    } while (this.again);
+    clearTimeout(slow);
+    this.busy = false;
+    this.running = false;
+  }
+
+  // ---------------------------------------------------------------- listening
+
+  private async hearNode() {
+    const l = this.listening;
+    if (!l) return;
+    if (l.trial) {
+      this.heard = l.trial;
+      return this.audio.setSong(l.trial, this.levels);
+    }
+    const r = await this.engine.ask({ op: 'listen', doc: { nodes: this.doc.nodes, edges: this.doc.edges }, node: l.node, port: l.port });
+    if (this.listening !== l) return;
+    if (r.error || !r.song) {
+      this.say(r.error ?? 'There is nothing to hear from this node');
+      this.stopListening();
+      return;
+    }
+    this.heard = r.song;
+    await this.audio.setSong(r.song, (t) => ({ vol: t.vol, pan: t.pan }));
+  }
+  /** Plays just what one node makes. */
+  async listen(node: string, port?: string) {
+    if (this.listening?.node === node && this.listening.port === port) return this.stopListening();
+    this.listening = { node, port };
+    const was = this.player.playing;
+    if (was) this.audio.pause();
+    await this.hearNode();
+    if (this.listening) await this.audio.play(0);
+  }
+  /** Plays a finished variation without touching the document. */
+  async tryOut(id: string, label: string, song: Song) {
+    if (this.listening?.node === id) return this.stopListening();
+    if (this.player.playing) this.audio.pause();
+    this.listening = { node: id, trial: song, label };
+    await this.hearNode();
+    await this.audio.play(0);
+  }
+  stopListening(back = true) {
+    if (!this.listening) return;
+    this.listening = null;
+    this.audio.stop();
+    this.heard = this.song;
+    if (back) void this.audio.setSong(this.song, this.levels);
+  }
+  toggle() {
+    if (this.player.playing) this.audio.pause();
+    else if (this.heard) void this.audio.play();
+    else this.say('Nothing is plugged into Listen yet');
+  }
+  setVolume(v: number) {
+    this.volume = v;
+    this.audio.setVolume(v ** 1.5);
+    store.set('volume', v);
+  }
+  setRepeat(on: boolean) {
+    this.repeat = this.audio.repeat = on;
+    store.set('repeat', on);
+  }
+  setLoop(l: [number, number] | null) {
+    this.loop = this.audio.loop = l;
+    if (l && (this.beat < l[0] || this.beat > l[1])) this.audio.seek(l[0]);
+  }
+  setTheme(t: 'auto' | 'light' | 'dark') {
+    this.theme = t;
+    store.set('theme', t);
+  }
+
+  // ---------------------------------------------------------------- mixing
+
+  /** What a track's fader ends up at, with solos and mutes taken into account. */
+  levels = (t: Track): { vol: number; pan: number } => {
+    const m = this.doc.mix[t.id] ?? {};
+    const solo = Object.values(this.doc.mix).some((x) => x.solo);
+    const on = !m.mute && (!solo || m.solo);
+    return { vol: on ? clamp(m.vol ?? t.vol, 0, 1) : 0, pan: m.pan ?? t.pan };
+  };
+  setMix(id: string, patch: TrackMix) {
+    const cur = { ...this.doc.mix[id], ...patch };
+    for (const k of Object.keys(cur) as (keyof TrackMix)[]) if (cur[k] === undefined || cur[k] === false) delete cur[k];
+    const mix = { ...this.doc.mix, [id]: cur };
+    if (!Object.keys(cur).length) delete mix[id];
+    this.commit({ ...this.doc, mix }, `mix.${id}`);
+    this.applyMix();
+  }
+  resetMix() {
+    this.commit({ ...this.doc, mix: {} });
+    this.applyMix();
+  }
+  private applyMix() {
+    if (!this.listening) this.audio.setLevels(this.levels);
+  }
+}
+
+export const app = new App();
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as unknown as { app: App }).app = app;
