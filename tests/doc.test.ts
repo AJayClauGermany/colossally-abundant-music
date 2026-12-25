@@ -87,6 +87,13 @@ describe('documents', () => {
     const locked = { ...d, nodes: d.nodes.map((n) => ({ ...n, locked: true })) };
     expect(vary(locked, 1, o)).toEqual(locked);
   });
+  it('variations of every example still make a proper piece', () => {
+    for (const p of PRESETS.filter((x) => x.id !== 'blank'))
+      for (let i = 0; i < (['abundant', 'remix'].includes(p.id) ? 4 : 30); i++) {
+        const s = songOf(vary(p.make(), i, { amount: [0.1, 0.35, 0.7, 1][i % 4], seeds: true, numbers: true, choices: true }));
+        expect((s.len * 60) / s.timing.tempo[0].bpm, `${p.id} ${i}`).toBeGreaterThan(20);
+      }
+  });
   it('tidies without overlaps', () => {
     let d = emptyDoc();
     for (let i = 0; i < 5; i++) [d] = addNode(d, 'random', 0, 0);

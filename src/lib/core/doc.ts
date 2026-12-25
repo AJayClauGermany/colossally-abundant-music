@@ -177,6 +177,9 @@ export function tidy(doc: Doc): Doc {
 
 // ------------------------------------------------------------------ variations
 
+/** Knobs variations leave alone: they set how long the piece is or how it is mixed, not how it feels. */
+const KEEP = new Set(['len', 'bars', 'columns', 'beatsPerBar', 'vol', 'block', 'w', 'times']);
+
 export interface VaryOptions {
   /** 0 barely different .. 1 very different */ amount: number;
   seeds: boolean;
@@ -216,14 +219,14 @@ export function vary(doc: Doc, seed: number, o: VaryOptions): Doc {
           if (o.seeds && roll < 0.15 + o.amount * 0.85) set(k, 1 + Math.floor(x * 99999));
         } else if (n.type === 'seed' && k === 'value') {
           if (o.seeds && !(small && drivesAbundant(doc, n.id)) && roll < 0.3 + o.amount) set(k, String(1 + Math.floor(x * 999999)));
-        } else if ((d.kind === 'float' || d.kind === 'int') && o.numbers && !['len', 'bars', 'columns', 'beatsPerBar', 'vol'].includes(k) && !(n.type === 'output' && k !== 'bpm')) {
+        } else if ((d.kind === 'float' || d.kind === 'int') && o.numbers && !KEEP.has(k) && !(n.type === 'output' && k !== 'bpm')) {
           if (roll < o.amount * 0.45) {
             const span = (d.max ?? 1) - (d.min ?? 0);
             const near = k === 'bpm' ? 30 : Math.min(span, Math.max(Math.abs(Number(cur)) * 1.5, span * 0.12));
             const v = clamp(Number(cur) + g * near * (0.12 + 0.4 * o.amount), d.min ?? -1e9, d.max ?? 1e9);
             set(k, d.kind === 'int' ? Math.round(v) : Math.round(v * 1000) / 1000);
           }
-        } else if (d.kind === 'choice' && o.choices && !['key', 'step', 'each'].includes(k) && roll < o.amount * 0.18) {
+        } else if (d.kind === 'choice' && o.choices && n.type !== 'output' && !['key', 'step', 'each'].includes(k) && roll < o.amount * 0.18) {
           const v = d.options![Math.floor(x * d.options!.length)];
           set(k, typeof v === 'string' ? v : v[0]);
         } else if (d.kind === 'program' && o.choices && roll < o.amount * 0.3) set(k, clamp(Math.floor(Number(cur) / 8) * 8 + Math.floor(x * 8), 0, 119));
