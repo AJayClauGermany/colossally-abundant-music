@@ -9,8 +9,23 @@
   import Fader from '../controls/Fader.svelte';
   import Param from '../controls/Param.svelte';
   import Icon from '../Icon.svelte';
+  import { tip, type Tip } from '../help/tips.svelte';
   import SeedHead from './SeedHead.svelte';
 
+  /** What each “reroll one part” button does to the song. */
+  const REROLL: Record<string, string> = {
+    Melody: 'A new tune over the same chords, bass and drums.',
+    Harmony: 'New chords. Every part follows them, so a lot moves.',
+    Bass: 'A new bassline under the same song.',
+    'Inner voices': 'New patterns for the parts between tune and bass.',
+    Drums: 'A new drummer in the same band.',
+    Instruments: 'The same notes, played by other instruments.',
+    Structure: 'A new order of sections, with a new way of building up.',
+    'Key and scale': 'A new home note and mood. Bars may count differently too.',
+    Tempo: 'A new speed.',
+    Effects: 'New movement in the sound. The notes stay the same.',
+  };
+  const abundantTip = (text: string, tryIt?: string): Tip => ({ text, tryIt, side: 'left' });
   const main = $derived(app.mainSeed);
   const seed = $derived(main ? String(app.param(main.id, main.key)) : '');
   const composer = $derived(app.composer);
@@ -74,12 +89,12 @@
   <section class="panel">
     <input class="title" aria-label="Song name" value={app.doc.name} onchange={(e) => app.commit({ ...app.doc, name: e.currentTarget.value.trim() || 'Untitled' })} />
     {#if main}
-      <label class="seedbox"><span>Seed</span>
+      <label class="seedbox" {@attach tip({ title: 'Seed', text: 'The number everything grows from. Write it down and you can always come back to this song.', tryIt: 'Your birthday, or a friend’s name.' })}><span>Seed</span>
         <input class="mono" value={seed} spellcheck="false" autocomplete="off" aria-describedby="seedhint" onchange={(e) => app.setSeed(e.currentTarget.value.trim())} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
       </label>
       <div class="acts">
-        <button class="btn sun big" onclick={dice}><Icon name="dice" />New seed</button>
-        <button class="btn big" disabled={!older} onclick={() => older && app.setSeed(older)} title={older ? `Back to ${older}` : 'No earlier seeds yet'}><Icon name="undo" />Previous</button>
+        <button class="btn sun big" onclick={dice} {@attach tip({ title: 'New seed', text: 'A completely new song. Your settings below stay.' })}><Icon name="dice" />New seed</button>
+        <button class="btn big" disabled={!older} onclick={() => older && app.setSeed(older)} {@attach tip(older ? `Back to ${older}` : 'No earlier seeds yet')}><Icon name="undo" />Previous</button>
       </div>
       <p class="hint dim" id="seedhint">{composer ? 'The same seed always grows the same song, here and on the original Abundant Music site.' : 'Any number or word. The same seed always grows the same song.'}</p>
     {/if}
@@ -87,26 +102,26 @@
     {#if composer}
       <h3>The basics</h3>
       <div class="grid">
-        <label><span>Mood</span><select class="field" value={scale} onchange={(e) => { const v = e.currentTarget.value; put(v === 'Either' ? {} : { majorScaleLikelihood: +(v === 'Major'), minorScaleLikelihood: +(v === 'Minor') }, v === 'Either' ? ['majorScaleLikelihood', 'minorScaleLikelihood'] : []); }}><option value="Either">Major or minor</option><option>Major</option><option>Minor</option></select></label>
-        <label><span>Key</span><select class="field" value={key} onchange={(e) => { const v = +e.currentTarget.value; put(v < 0 ? {} : { setScaleBaseNote: true, scaleBaseNote: 60 + v }, v < 0 ? ['setScaleBaseNote', 'scaleBaseNote'] : []); }}><option value={-1}>Any</option>{#each NOTE_NAMES as n, i (n)}<option value={i}>{n}</option>{/each}</select></label>
-        <label><span>Beats per bar</span><select class="field" value={meter} onchange={(e) => { const v = e.currentTarget.value; const ks = [2, 3, 4].map((k) => `timeSignature${k}Likelihood`); put(v === 'Any' ? {} : only(ks, `timeSignature${v}Likelihood`), v === 'Any' ? ks : []); }}><option>Any</option><option>2</option><option>3</option><option>4</option></select></label>
-        <label><span>Instruments</span><select class="field" value={band} onchange={(e) => { const v = e.currentTarget.value; const ks = BANDS.map((b) => `${b}Likelihood`); put(v === 'any' ? {} : only(ks, `${v}Likelihood`), v === 'any' ? ks : []); }}><option value="any">Any</option><option value="acoustic">Acoustic</option><option value="electric">Electric</option><option value="electronic">Electronic</option></select></label>
+        <label {@attach tip(abundantTip('Major sounds bright, minor sounds sad.', 'Switch it while the song plays.'))}><span>Mood</span><select class="field" value={scale} onchange={(e) => { const v = e.currentTarget.value; put(v === 'Either' ? {} : { majorScaleLikelihood: +(v === 'Major'), minorScaleLikelihood: +(v === 'Minor') }, v === 'Either' ? ['majorScaleLikelihood', 'minorScaleLikelihood'] : []); }}><option value="Either">Major or minor</option><option>Major</option><option>Minor</option></select></label>
+        <label {@attach tip(abundantTip('The home note. Moves everything up or down, but the tune keeps its shape.'))}><span>Key</span><select class="field" value={key} onchange={(e) => { const v = +e.currentTarget.value; put(v < 0 ? {} : { setScaleBaseNote: true, scaleBaseNote: 60 + v }, v < 0 ? ['setScaleBaseNote', 'scaleBaseNote'] : []); }}><option value={-1}>Any</option>{#each NOTE_NAMES as n, i (n)}<option value={i}>{n}</option>{/each}</select></label>
+        <label {@attach tip(abundantTip('How many beats before “one” comes round again. 4 is most pop, 3 is a waltz, 2 is a march.', 'Set it to 3 and tap along.'))}><span>Beats per bar</span><select class="field" value={meter} onchange={(e) => { const v = e.currentTarget.value; const ks = [2, 3, 4].map((k) => `timeSignature${k}Likelihood`); put(v === 'Any' ? {} : only(ks, `timeSignature${v}Likelihood`), v === 'Any' ? ks : []); }}><option>Any</option><option>2</option><option>3</option><option>4</option></select></label>
+        <label {@attach tip(abundantTip('Which kind of band plays it. The notes stay the same.'))}><span>Instruments</span><select class="field" value={band} onchange={(e) => { const v = e.currentTarget.value; const ks = BANDS.map((b) => `${b}Likelihood`); put(v === 'any' ? {} : only(ks, `${v}Likelihood`), v === 'any' ? ks : []); }}><option value="any">Any</option><option value="acoustic">Acoustic</option><option value="electric">Electric</option><option value="electronic">Electronic</option></select></label>
       </div>
       <div class="faders">
-        <Fader label="Slowest tempo" value={tempo[0]} min={30} max={240} whole def={60} onchange={(v) => put({ tempoRange: [v, Math.max(v, tempo[1])] })} />
-        <Fader label="Fastest tempo" value={tempo[1]} min={30} max={240} whole def={140} onchange={(v) => put({ tempoRange: [Math.min(v, tempo[0]), v] })} />
+        <Fader label="Slowest tempo" explain={() => ({ title: 'Slowest tempo', text: 'The seed picks a speed between these two. Set both the same to choose it yourself.', ends: ['calm', 'quick'], side: 'left' })} value={tempo[0]} min={30} max={240} whole def={60} onchange={(v) => put({ tempoRange: [v, Math.max(v, tempo[1])] })} />
+        <Fader label="Fastest tempo" explain={() => ({ title: 'Fastest tempo', text: 'The seed picks a speed between these two. Full sections may go slightly faster still.', ends: ['calm', 'racing'], side: 'left' })} value={tempo[1]} min={30} max={240} whole def={140} onchange={(v) => put({ tempoRange: [Math.min(v, tempo[0]), v] })} />
         {#if usesBpm && output}<Param node={output} name="bpm" def={getDef('output')!.params.bpm} />{/if}
       </div>
 
       <h3>Keep the song, reroll one part</h3>
       <div class="chips">
         {#each groups as g (g.name)}
-          <span class={['chip', { own: isOwn(g.keys) }]}><button onclick={() => put(rerollSeeds(g.name, 1 + Math.floor(Math.random() * 1e9)))} title="New dice for {g.name.toLowerCase()} only"><Icon name="dice" size={14} />{g.name}</button>{#if isOwn(g.keys)}<button class="x" onclick={() => put({}, g.keys)} aria-label="Put {g.name.toLowerCase()} back" title="Put it back"><Icon name="close" size={13} /></button>{/if}</span>
+          <span class={['chip', { own: isOwn(g.keys) }]}><button onclick={() => put(rerollSeeds(g.name, 1 + Math.floor(Math.random() * 1e9)))} {@attach tip({ title: g.name, text: REROLL[g.name] ?? `New dice for ${g.name.toLowerCase()} only.` })}><Icon name="dice" size={14} />{g.name}</button>{#if isOwn(g.keys)}<button class="x" onclick={() => put({}, g.keys)} aria-label="Put {g.name.toLowerCase()} back" {@attach tip('Put it back')}><Icon name="close" size={13} /></button>{/if}</span>
         {/each}
       </div>
 
       <div class="deep">
-        <button class="btn" onclick={() => { app.settingsFor = composer.id; app.dialog = 'settings'; }}><Icon name="gear" size={16} />All settings{changed ? ` (${changed} changed)` : ''}</button>
+        <button class="btn" onclick={() => { app.settingsFor = composer.id; app.dialog = 'settings'; }} {@attach tip({ title: 'All settings', text: 'Every knob of the original, each with a plain explanation, and what it changed.' })}><Icon name="gear" size={16} />All settings{changed ? ` (${changed} changed)` : ''}</button>
         {#if changed}<button class="btn quiet" onclick={() => { app.set(composer.id, 'settings', {}); app.say('All settings are back to normal', true); }}>Reset them</button>{/if}
       </div>
     {:else if usesBpm && output}

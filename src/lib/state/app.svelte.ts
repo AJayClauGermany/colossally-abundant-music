@@ -3,9 +3,11 @@ import '../core/nodes';
 import { addNode, canLink, link, pack, paramOf, paste, patchNode, readDoc, remove, setParam, slim, splice, takeApart, tidy, unpack, vary, type Link, type VaryOptions } from '../core/doc';
 import { getDef, type Doc, type GEdge, type GNode, type TrackMix } from '../core/graph';
 import { abundantDoc } from '../core/presets';
+import { compare, type Comparison } from '../core/compare';
+import { downstream, upstream } from '../core/wrangle';
 import type { Preview } from '../core/preview';
 import { clamp } from '../core/theory';
-import type { Song, Track } from '../core/types';
+import type { PortType, Song, Track } from '../core/types';
 import { Player, type PlayerState } from '../audio/player';
 import type { NodeInfo } from './engine.worker';
 import { EngineClient } from './worker-client';
@@ -17,6 +19,13 @@ export interface Saved {
   name: string;
   at: number;
   data: string;
+}
+/** What the last edit did to the song, with the old version kept so it can be heard again. */
+export interface Change {
+  diff: Comparison | null;
+  /** Said instead of a comparison, when there is nothing to compare */ text?: string;
+  before: Song | null;
+  /** Counts up, so the readout knows it is a new one */ n: number;
 }
 interface Snapshot {
   doc: Doc;
@@ -43,7 +52,7 @@ const store = {
   },
 };
 
-class App {
+export class App {
   doc = $state.raw<Doc>(abundantDoc());
   view = $state<View>('song');
   dialog = $state<Dialog>(null);
@@ -53,7 +62,7 @@ class App {
   previews = $state.raw<Record<string, Record<string, Preview>>>({});
   /** The finished piece */ song = $state.raw<Song | null>(null);
   /** What the player has loaded: the song, or a single node being listened to */ heard = $state.raw<Song | null>(null);
-  listening = $state.raw<{ node: string; port?: string; /** A variation being tried out instead of a node */ trial?: Song; label?: string } | null>(null);
+  listening = $state.raw<{ node: string; port?: string; /** A variation being tried out instead of a node */ trial?: Song; label?: string; /** Playing the version before the last edit */ before?: boolean } | null>(null);
   busy = $state(false);
   player = $state<PlayerState>({ playing: false, loading: null });
   beat = $state(0);
@@ -67,6 +76,12 @@ class App {
   library = $state.raw<Saved[]>(store.get('library', []));
   seeds = $state.raw<string[]>(store.get('seeds', []));
   /** A wire that would take the node being dragged */ hotWire = $state<string | null>(null);
+  /** A menu is open over the canvas and has the keyboard */ popup = $state(false);
+  /** The loose end of the wire being dragged */ wiring = $state.raw<{ id: string; port: string; out: boolean; type: PortType } | null>(null);
+  /** The kind of wire pointed at in the key, so its wires stand out */ litWire = $state<PortType | null>(null);
+  /** Nodes whose result the last edit changed, with how many steps from the edit they are */ ripple = $state.raw<{ n: number; far: Map<string, number> }>({ n: 0, far: new Map() });
+  change = $state.raw<Change | null>(null);
+  showChanges = $state(store.get('changes', true));
   /** Bumped when the canvas should show everything again. */ fit = $state(0);
 
   private past = $state.raw<Snapshot[]>([]);
@@ -78,6 +93,12 @@ class App {
   readonly canRedo = $derived(this.future.length > 0);
   readonly composer = $derived(this.doc.nodes.find((n) => n.type === 'abundant'));
   readonly problems = $derived(this.doc.nodes.filter((n) => this.info[n.id]?.error));
+
+  /** Everything the chosen nodes feed. */
+  readonly fed = $derived(this.selection.length && this.selection.length < 4 ? downstream(this.doc, this.selection) : new Map<string, number>());
+  private before: Song | null = null;
+  /** The knob that was turned last, for saying why nothing happened */ private touched = '';
+  private rippled = 0;
 
   readonly engine = new EngineClient();
   readonly audio = new Player();
@@ -151,6 +172,8 @@ class App {
       this.evaluate();
     }
     this.selection = [];
+    this.before = null;
+    this.change = null;
     this.loop = this.audio.loop = null;
     this.stopListening(false);
     this.audio.stop();
@@ -194,10 +217,14 @@ class App {
     if (doc === this.doc) return;
     const now = Date.now();
     const last = this.past[this.past.length - 1];
-    if (!(tag && last && last.tag === tag && now - last.at < 1200)) this.past = [...this.past.slice(-150), { doc: this.doc, tag, at: now }];
+    const sameStep = !!tag && last?.tag === tag && now - last.at < 1200;
+    if (!sameStep) this.past = [...this.past.slice(-150), { doc: this.doc, tag, at: now }];
     else last.at = now;
     this.future = [];
     const music = doc.nodes !== this.doc.nodes || doc.edges !== this.doc.edges;
+    // One drag of a slider is one change, so it is compared with the song from before the drag.
+    if (music && !sameStep) this.before = this.song;
+    this.touched = music && tag.includes('.') ? tag.slice(0, tag.indexOf('.')) : '';
     this.doc = doc;
     if (music) this.evaluate();
     else this.autosave();
@@ -208,6 +235,8 @@ class App {
     this.past = this.past.slice(0, -1);
     this.future = [...this.future, this.doc];
     this.doc = last.doc;
+    this.before = this.song;
+    this.touched = '';
     this.toast = null;
     this.evaluate();
     this.applyMix();
@@ -218,6 +247,8 @@ class App {
     this.future = this.future.slice(0, -1);
     this.past = [...this.past, { doc: this.doc, tag: '', at: 0 }];
     this.doc = next;
+    this.before = this.song;
+    this.touched = '';
     this.evaluate();
     this.applyMix();
   }
@@ -295,14 +326,15 @@ class App {
     this.fit++;
     this.say('Every part now has its own wire. Drop any node onto one.', true);
   }
-  /** Rolls new dice for a node, or for the whole piece when no id is given. */
-  roll(id?: string) {
+  /** Rolls new dice for some nodes, or for the whole piece when none are given. */
+  roll(ids?: string | string[]) {
+    const only = ids === undefined ? null : new Set(Array.isArray(ids) ? ids : [ids]);
     const big = () => 1 + Math.floor(Math.random() * 999999);
     const free = (n: GNode, k: string) => !this.wired.has(`${n.id}.${k}`);
     this.commit({
       ...this.doc,
       nodes: this.doc.nodes.map((n) => {
-        if ((id && n.id !== id) || (!id && n.locked)) return n;
+        if (only ? !only.has(n.id) : n.locked) return n;
         const p = { ...n.params };
         for (const [k, d] of Object.entries(getDef(n.type)?.params ?? {})) if (free(n, k) && (d.kind === 'seed' || (n.type === 'seed' && k === 'value'))) p[k] = n.type === 'seed' ? String(big()) : big();
         return { ...n, params: p };
@@ -355,6 +387,8 @@ class App {
   }
   private async evalLoop() {
     this.running = true;
+    // An edit always brings you back to the song you are editing.
+    if (this.listening?.before) this.listening = null;
     const slow = setTimeout(() => (this.busy = true), 150);
     do {
       this.again = false;
@@ -367,7 +401,9 @@ class App {
       const pv: typeof this.previews = {};
       for (const [id, n] of Object.entries(r.nodes)) pv[id] = n.previews ?? this.previews[id] ?? {};
       this.previews = pv;
+      this.spread(this.info, r.nodes);
       this.info = r.nodes;
+      this.explain(r.song);
       if (r.song !== undefined) {
         this.song = r.song;
         // A loop around a section that no longer exists would only confuse.
@@ -383,6 +419,42 @@ class App {
     clearTimeout(slow);
     this.busy = false;
     this.running = false;
+  }
+
+  /** Notes which nodes gave a different result, so the canvas can show the change travelling along the wires. */
+  private spread(old: Record<string, NodeInfo>, now: Record<string, NodeInfo>) {
+    const moved = Object.keys(now).filter((id) => old[id] && old[id].key !== now[id].key);
+    // Not on every tick of a slider: that would be a flicker, not an explanation.
+    if (!moved.length || performance.now() - this.rippled < 900) return;
+    this.rippled = performance.now();
+    const set = new Set(moved);
+    const starts = moved.filter((id) => !this.doc.edges.some((e) => e.to === id && set.has(e.from)));
+    const far = downstream(this.doc, starts);
+    this.ripple = { n: this.ripple.n + 1, far: new Map(moved.map((id) => [id, far.get(id) ?? 0])) };
+  }
+  /** Works out what the last edit did to the song. */
+  private explain(song: Song | null | undefined) {
+    const n = (this.change?.n ?? 0) + 1;
+    if (song && this.before && song !== this.before) this.change = { diff: compare(this.before, song), before: this.before, n };
+    else if (song === undefined && this.touched && this.before === this.song && this.nodes.has(this.touched) && !this.info[this.touched]?.error) {
+      const out = this.doc.nodes.filter((x) => x.type === 'output').map((x) => x.id);
+      const heard = out.includes(this.touched) || upstream(this.doc, out).has(this.touched);
+      if (this.nodes.get(this.touched)?.type !== 'note') this.change = { diff: null, text: heard ? 'This made no difference here. Try a bigger change, or another seed.' : 'This node is not wired up to Listen yet, so the song stays the same.', before: null, n };
+    } else if (song !== undefined) this.change = null;
+    this.touched = '';
+  }
+  setShowChanges(on: boolean) {
+    this.showChanges = on;
+    store.set('changes', on);
+  }
+  /** Swaps between the song as it is and as it was before the last edit, without losing the place. */
+  async hearBefore(on: boolean) {
+    const c = this.change;
+    if (!c?.before || !c.diff) return;
+    this.listening = on ? { node: '', trial: c.before, label: 'the version before your change', before: true } : null;
+    this.heard = on ? c.before : this.song;
+    await this.audio.setSong(this.heard, this.levels);
+    if (!this.player.playing) await this.audio.play(Math.max(0, Math.floor((c.diff.first - 2) / 4) * 4));
   }
 
   // ---------------------------------------------------------------- listening

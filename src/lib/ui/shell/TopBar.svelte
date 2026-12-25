@@ -1,8 +1,10 @@
 <script lang="ts">
   import { app, type View } from '../../state/app.svelte';
+  import { tip } from '../help/tips.svelte';
+  import { keysOf } from '../keys/commands';
   import Icon from '../Icon.svelte';
   import Logo from '../Logo.svelte';
-  const TABS: [View, string][] = [['song', 'Song'], ['nodes', 'Nodes'], ['explore', 'Explore']];
+  const TABS: [View, string, string][] = [['song', 'Song', 'The simple controls: a seed, the basics, and play.'], ['nodes', 'Nodes', 'See how the song is made, and rewire it.'], ['explore', 'Explore', 'Eight relatives of this song at a time. Pick your favourite.']];
   async function share() {
     const url = app.shareLink();
     try {
@@ -19,16 +21,16 @@
 
 <header>
   <div class="brand"><Logo /><span class="word">Colossally Abundant Music</span></div>
-  <nav aria-label="Views">{#each TABS as [id, name] (id)}<button aria-current={app.view === id ? 'page' : undefined} onclick={() => app.setView(id)}>{name}</button>{/each}</nav>
+  <nav aria-label="Views">{#each TABS as [id, name, about] (id)}<button aria-current={app.view === id ? 'page' : undefined} onclick={() => app.setView(id)} {@attach tip(about)}>{name}</button>{/each}</nav>
   <div class="tools">
-    <button class="btn quiet icon wide-only" onclick={() => app.undo()} disabled={!app.canUndo} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
-    <button class="btn quiet icon wide-only" onclick={() => app.redo()} disabled={!app.canRedo} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
-    <button class="btn quiet" onclick={() => (app.dialog = 'start')} aria-label="Open"><Icon name="folder" /><span class="t">Open</span></button>
-    <button class="btn quiet" onclick={() => app.save()} title="Keep this song in your browser" aria-label="Save"><Icon name="save" /><span class="t">Save</span></button>
-    <button class="btn quiet share" onclick={share} aria-label="Share"><Icon name="link" /><span class="t">Share</span></button>
-    <button class="btn sun" onclick={() => (app.dialog = 'export')} disabled={!app.song} aria-label="Export"><Icon name="download" /><span class="t">Export</span></button>
-    <button class="btn quiet icon wide-only" onclick={() => app.setTheme(app.dark ? 'light' : 'dark')} aria-label={app.dark ? 'Light colours' : 'Dark colours'} title={app.dark ? 'Light colours' : 'Dark colours'}><Icon name={app.dark ? 'sun' : 'moon'} /></button>
-    <button class="btn quiet icon" onclick={() => (app.dialog = 'help')} aria-label="Help" title="Help"><Icon name="help" /></button>
+    <button class="btn quiet icon wide-only" onclick={() => app.undo()} disabled={!app.canUndo} aria-label="Undo" {@attach tip({ title: 'Undo', keys: keysOf('undo') })}><Icon name="undo" /></button>
+    <button class="btn quiet icon wide-only" onclick={() => app.redo()} disabled={!app.canRedo} aria-label="Redo" {@attach tip({ title: 'Redo', keys: keysOf('redo') })}><Icon name="redo" /></button>
+    <button class="btn quiet" onclick={() => (app.dialog = 'start')} aria-label="Open" {@attach tip({ title: 'Open', text: 'Saved songs, examples and files.' })}><Icon name="folder" /><span class="t">Open</span></button>
+    <button class="btn quiet" onclick={() => app.save()} {@attach tip({ title: 'Save', text: 'Keeps this song in your browser. You find it again under Open.', keys: keysOf('save') })} aria-label="Save"><Icon name="save" /><span class="t">Save</span></button>
+    <button class="btn quiet share" onclick={share} aria-label="Share" {@attach tip({ title: 'Share', text: 'Copies a link that holds the whole song.' })}><Icon name="link" /><span class="t">Share</span></button>
+    <button class="btn sun" onclick={() => (app.dialog = 'export')} disabled={!app.song} aria-label="Export" {@attach tip({ title: 'Export', text: 'Sound files, MIDI, or each part on its own.' })}><Icon name="download" /><span class="t">Export</span></button>
+    <button class="btn quiet icon wide-only" onclick={() => app.setTheme(app.dark ? 'light' : 'dark')} aria-label={app.dark ? 'Light colours' : 'Dark colours'} {@attach tip(app.dark ? 'Light colours' : 'Dark colours')}><Icon name={app.dark ? 'sun' : 'moon'} /></button>
+    <button class="btn quiet icon" onclick={() => (app.dialog = 'help')} aria-label="Help" {@attach tip({ title: 'Help', text: 'How it works, and every shortcut.', keys: keysOf('help') })}><Icon name="help" /></button>
   </div>
 </header>
 
