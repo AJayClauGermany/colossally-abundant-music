@@ -35,4 +35,4 @@ npm run dev
 
 ## Credits
 
-The composer in the Abundant Music node is by Per Nyblom, used under the MIT licence (see `src/lib/core/abundant/vendor`). [WolframTones](https://tones.wolfram.com/) and [CG Music](https://github.com/codingblocks/cgmusic) inspired many of the other nodes. The canvas is [Svelte Flow](https://svelteflow.dev/).
+The composer in the Abundant Music node is by Per Nyblom, used under the MIT licence (see `src/lib/core/abundant/vendor`). [WolframTones](https://tones.wolfram.com/) and CG Music inspired many of the other nodes. The canvas is [Svelte Flow](https://svelteflow.dev/).
