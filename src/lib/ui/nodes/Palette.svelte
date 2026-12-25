@@ -2,7 +2,7 @@
   import { app } from '../../state/app.svelte';
   import Icon from '../Icon.svelte';
   import { CATEGORIES, search } from './catalog';
-  let { onadd, onclose }: { onadd: (type: string) => void; onclose: () => void } = $props();
+  let { onadd, ongrab, onclose }: { onadd: (type: string) => void; /** The browser hides what is being dragged until it is dropped, so say it up front */ ongrab: (type: string) => void; onclose: () => void } = $props();
   let q = $state('');
   let open = $state<string[]>(['numbers']);
   const hits = $derived(q.trim() ? search(q) : null);
@@ -11,7 +11,7 @@
 </script>
 
 {#snippet item(type: string, name: string, blurb: string, tint: string)}
-  <button class="item" draggable="true" title="Drag onto the canvas, or click to add" ondragstart={(e) => { e.dataTransfer!.setData('application/x-cam-node', type); e.dataTransfer!.effectAllowed = 'copy'; }} onclick={() => onadd(type)}>
+  <button class="item" draggable="true" title="Drag onto the canvas, or click to add" ondragstart={(e) => { ongrab(type); e.dataTransfer!.setData('application/x-cam-node', type); e.dataTransfer!.effectAllowed = 'copy'; }} onclick={() => onadd(type)}>
     <i style:background="var(--w-{tint})"></i><span><b>{name}</b><small>{blurb}</small></span>
   </button>
 {/snippet}

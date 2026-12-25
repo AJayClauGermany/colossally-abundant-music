@@ -1,6 +1,6 @@
 /** The one shared state of the page: the document, its results, and what is playing. */
 import '../core/nodes';
-import { addNode, canLink, link, pack, paramOf, paste, patchNode, readDoc, remove, setParam, slim, takeApart, tidy, unpack, vary, type Link, type VaryOptions } from '../core/doc';
+import { addNode, canLink, link, pack, paramOf, paste, patchNode, readDoc, remove, setParam, slim, splice, takeApart, tidy, unpack, vary, type Link, type VaryOptions } from '../core/doc';
 import { getDef, type Doc, type GEdge, type GNode, type TrackMix } from '../core/graph';
 import { abundantDoc } from '../core/presets';
 import type { Preview } from '../core/preview';
@@ -66,6 +66,7 @@ class App {
   systemDark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
   library = $state.raw<Saved[]>(store.get('library', []));
   seeds = $state.raw<string[]>(store.get('seeds', []));
+  /** A wire that would take the node being dragged */ hotWire = $state<string | null>(null);
   /** Bumped when the canvas should show everything again. */ fit = $state(0);
 
   private past = $state.raw<Snapshot[]>([]);
@@ -241,6 +242,15 @@ class App {
     const [d, n] = addNode(this.doc, type, x, y);
     this.commit(link(d, make(n.id)));
     this.selection = [n.id];
+  }
+  /** Drops a node onto a wire: a new one by type, or one already on the canvas that has moved there. */
+  addOnWire(wire: string, type: string, x: number, y: number) {
+    const [d, n] = addNode(this.doc, type, x, y);
+    this.commit(splice(d, wire, n.id));
+    this.selection = [n.id];
+  }
+  moveOntoWire(wire: string, id: string, at: { x: number; y: number }) {
+    this.commit(splice(patchNode(this.doc, id, { x: Math.round(at.x), y: Math.round(at.y) }), wire, id));
   }
   link(l: Link) {
     if (canLink(this.doc, l)) this.commit(link(this.doc, l));

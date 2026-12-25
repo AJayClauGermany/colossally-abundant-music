@@ -11,7 +11,7 @@ register(
     cat: 'sound',
     name: 'Instrument',
     blurb: 'Chooses the sound notes are played with.',
-    words: 'program timbre synth piano voice preset volume pan reverb',
+    words: 'piano synth volume pan reverb program timbre voice preset',
     params: {
       program: sound(0),
       vol: pct('Volume', 0.8),

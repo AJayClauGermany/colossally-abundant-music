@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Background, BackgroundVariant, Controls, MiniMap, SvelteFlow, useSvelteFlow, type Connection, type Edge, type Node } from '@xyflow/svelte';
   import { untrack } from 'svelte';
-  import { canLink, NODE_W } from '../../core/doc';
+  import { canLink, canSplice, NODE_W } from '../../core/doc';
   import { getDef, inputType } from '../../core/graph';
   import { app } from '../../state/app.svelte';
   import Icon from '../Icon.svelte';
@@ -77,6 +77,17 @@
     app.add(type, x, y);
     if (innerWidth <= 760) palette = false;
   }
+  /** The wire under a point that could take this kind of node. */
+  function wireAt(x: number, y: number, type: string): string | null {
+    for (const el of document.elementsFromPoint(x, y)) {
+      const id = el.closest('.svelte-flow__edge')?.getAttribute('data-id');
+      if (id && canSplice(app.doc, id, type)) return id;
+    }
+    return null;
+  }
+  const point = (e: MouseEvent | TouchEvent) => ('changedTouches' in e ? e.changedTouches[0] : e);
+  const loose = (id: string) => !app.doc.edges.some((e) => e.from === id || e.to === id);
+  let dragged = '';
   const typing = (e: Event) => (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]');
   function key(e: KeyboardEvent) {
     if (app.view !== 'nodes' || app.dialog || adding || typing(e)) return;
@@ -99,15 +110,16 @@
 <svelte:window onkeydown={key} oncopy={(e) => { if (app.view === 'nodes' && !typing(e) && app.selection.length && !getSelection()?.toString()) { e.clipboardData?.setData('text/plain', app.copyText()); e.preventDefault(); app.say(`Copied ${app.selection.length} ${app.selection.length === 1 ? 'node' : 'nodes'}`); } }} onpaste={(e) => { if (app.view === 'nodes' && !typing(e) && app.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); }} />
 
 <div class="wrap">
-  {#if palette}<Palette onadd={addFromList} onclose={() => (palette = false)} />{/if}
+  {#if palette}<Palette ongrab={(t) => (dragged = t)} onadd={addFromList} onclose={() => (palette = false)} />{/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="pane" bind:this={pane} ondragover={(e) => { if (e.dataTransfer?.types.includes('application/x-cam-node')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} ondrop={(e) => { const t = e.dataTransfer?.getData('application/x-cam-node'); if (t) { e.preventDefault(); add(t, { x: e.clientX, y: e.clientY + 40 }); } }}
+  <div class="pane" bind:this={pane} ondragover={(e) => { if (e.dataTransfer?.types.includes('application/x-cam-node')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; app.hotWire = wireAt(e.clientX, e.clientY, dragged); } }} ondragleave={() => (app.hotWire = null)} ondrop={(e) => { const t = e.dataTransfer?.getData('application/x-cam-node'); if (!t) return; e.preventDefault(); const w = wireAt(e.clientX, e.clientY, t); app.hotWire = null; if (w) { const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }); app.addOnWire(w, t, p.x - NODE_W / 2, p.y - 20); } else add(t, { x: e.clientX, y: e.clientY + 40 }); }}
     ondblclick={(e) => { if ((e.target as HTMLElement).classList.contains('svelte-flow__pane')) adding = { x: e.clientX, y: e.clientY, loose: null }; }}>
     <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} minZoom={0.12} maxZoom={1.8} zoomOnDoubleClick={false} forceColorMode={app.dark ? 'dark' : 'light'} connectionRadius={34} deleteKey={['Delete', 'Backspace']} multiSelectionKey={['Shift', 'Meta', 'Control']} selectionKey="Shift" panOnScroll={false} proOptions={{ hideAttribution: false }}
       isValidConnection={(c) => canLink(app.doc, toLink(c as Connection))}
       onbeforeconnect={(c) => { app.link(toLink(c)); return false; }}
       onbeforedelete={async ({ nodes: ns, edges: es }) => { app.remove(ns.map((n) => n.id), es.filter((e) => !ns.some((n) => n.id === e.source || n.id === e.target)).map((e) => e.id)); return false; }}
-      onnodedragstop={({ nodes: ns }) => app.move(Object.fromEntries(ns.map((n) => [n.id, n.position])))}
+      onnodedrag={({ nodes: ns, event }) => { const n = ns.length === 1 && app.nodes.get(ns[0].id); app.hotWire = n && loose(n.id) ? wireAt(point(event).clientX, point(event).clientY, n.type) : null; }}
+      onnodedragstop={({ nodes: ns }) => { const w = app.hotWire; app.hotWire = null; if (w) app.moveOntoWire(w, ns[0].id, ns[0].position); else app.move(Object.fromEntries(ns.map((n) => [n.id, n.position]))); }}
       onselectionchange={({ nodes: ns }) => { const ids = ns.map((n) => n.id); if (ids.join() !== app.selection.join()) app.selection = ids; }}
       onconnectend={(e, s) => {
         if (s.isValid || s.toNode || !s.fromNode || !s.fromHandle) return;

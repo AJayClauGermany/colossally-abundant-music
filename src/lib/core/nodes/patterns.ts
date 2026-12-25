@@ -126,7 +126,7 @@ register(
     cat: 'patterns',
     name: 'Combine grids',
     blurb: 'Overlay two grids, or flip and turn one.',
-    words: 'and or xor invert rotate transpose flip',
+    words: 'and or xor invert rotate flip',
     params: { op: choice('How', 'Only where they differ', ['Either', 'Both', 'Only where they differ', 'A but not B', 'Swap filled and empty', 'Turn sideways', 'Reverse time', 'Upside down']) },
     inputs: { a: { type: 'grid', label: 'A' }, b: { type: 'grid', label: 'B', optional: true } },
     outputs: { out: out('grid', 'Grid') },
@@ -153,7 +153,7 @@ register(
     cat: 'patterns',
     name: 'Grid to notes',
     blurb: 'Reads a grid like a piano roll: across is time, up is pitch.',
-    words: 'piano roll wolfram play cells',
+    words: 'roll piano wolfram play cells',
     params: {
       step: stepParam(),
       lowest: pitch('Lowest note', 48),

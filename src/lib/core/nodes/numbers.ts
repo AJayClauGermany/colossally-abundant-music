@@ -491,7 +491,7 @@ register(
     cat: 'numbers',
     name: 'Rearrange',
     blurb: 'Reverse, rotate, sort, shuffle or repeat a list.',
-    words: 'reverse rotate sort shuffle palindrome repeat every nth difference accumulate smooth',
+    words: 'rotate reverse sort shuffle palindrome repeat every nth difference accumulate smooth',
     params: {
       how: choice('How', 'Reverse', ['Reverse', 'Rotate', 'Sort', 'Shuffle', 'There and back', 'Repeat each', 'Repeat all', 'Keep every nth', 'Differences', 'Running total', 'Smooth', 'Upside down']),
       amount: int('Amount', 2, 0, 64, { hint: 'Used by rotate, repeat, every nth and smooth.' }),

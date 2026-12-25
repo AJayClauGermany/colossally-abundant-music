@@ -46,13 +46,16 @@ export function search(q: string, loose?: Loose | null): { def: NodeDef; port?: 
     if (loose && !fit) continue;
     let score = fit?.score ?? 0;
     const name = def.name.toLowerCase();
-    const rest = `${def.blurb} ${def.words ?? ''}`.toLowerCase();
+    const blurb = def.blurb.toLowerCase();
+    // Earlier keywords describe a node best.
+    const tags = (def.words ?? '').split(' ');
     let ok = true;
     for (const w of words) {
       if (name.startsWith(w)) score += 30;
       else if (name.includes(w)) score += 20;
-      else if (new RegExp(`\\b${w.replace(/[^\p{L}\p{N}]/gu, '\\$&')}`, 'u').test(rest)) score += 8;
-      else if (rest.includes(w)) score += 3;
+      else if (tags.some((t) => t.startsWith(w))) score += 16 - Math.min(6, tags.findIndex((t) => t.startsWith(w)));
+      else if (blurb.split(/[^\p{L}\p{N}]+/u).some((t) => t.startsWith(w))) score += 8;
+      else if (blurb.includes(w)) score += 3;
       else ok = false;
     }
     if (ok) res.push({ def, port: fit?.port, score });

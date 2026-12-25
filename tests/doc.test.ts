@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import '../src/lib/core/nodes';
-import { addNode, canLink, emptyDoc, link, pack, readDoc, remove, takeApart, tidy, unpack, vary } from '../src/lib/core/doc';
+import { addNode, canLink, canSplice, emptyDoc, link, pack, readDoc, remove, splice, takeApart, tidy, unpack, vary } from '../src/lib/core/doc';
 import { Evaluator, type Doc } from '../src/lib/core/graph';
 import { songToMidi } from '../src/lib/core/midi';
 import { abundantDoc, PRESETS } from '../src/lib/core/presets';
+import { fromAbundantFile } from '../src/lib/state/files';
 import type { Song } from '../src/lib/core/types';
 
 const songOf = (d: Doc): Song => {
@@ -59,6 +60,21 @@ describe('documents', () => {
     const parts = songOf(takeApart(d, 'am'));
     expect(notes(parts)).toBe(notes(whole));
     expect(parts.len).toBe(whole.len);
+  });
+  it('nodes can be dropped into the middle of a wire', () => {
+    const base = abundantDoc('7');
+    const wire = base.edges.find((e) => e.fromPort === 'all')!;
+    const [d] = addNode(base, 'transpose', 0, 0, { semitones: 0 }, 'new');
+    const s = splice(d, wire.id, 'new');
+    expect(s.edges.some((e) => e.from === 'am' && e.to === 'new')).toBe(true);
+    expect(s.edges.some((e) => e.from === 'new' && e.to === 'out' && e.toPort === 'tracks')).toBe(true);
+    expect(notes(songOf(s))).toBe(notes(songOf(base)));
+    expect(canSplice(base, wire.id, 'euclid')).toBe(false);
+  });
+  it('songs from the original site open by seed and settings', () => {
+    expect(fromAbundantFile({ seed: '1561682070', channelMaps: [], renderDataLength: '212' })).toMatchObject({ seed: '1561682070', settings: {} });
+    expect(fromAbundantFile({ genInfo: { seed: '5', minorScaleLikelihood: 0 } })).toMatchObject({ seed: '5', settings: { minorScaleLikelihood: 0 } });
+    expect(fromAbundantFile({ nodes: [], edges: [], seed: 1 })).toBeNull();
   });
   it('vary a little or a lot, and leave locked nodes alone', () => {
     const o = { amount: 0.3, seeds: true, numbers: true, choices: true };

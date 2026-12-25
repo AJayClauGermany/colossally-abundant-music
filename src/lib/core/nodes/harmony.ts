@@ -293,7 +293,7 @@ register(
     cat: 'harmony',
     name: 'Shape chords',
     blurb: 'Change key, speed, order or length of a progression.',
-    words: 'transpose modulate key change repeat rotate stretch reverse loop',
+    words: 'modulate key change rotate stretch reverse loop repeat transpose',
     params: {
       up: int('Move key by', 0, -12, 12, { unit: 'semitones' }),
       each: int('Shift key each repeat', 0, -6, 6, { unit: 'semitones' }),
@@ -388,7 +388,7 @@ register(
     cat: 'harmony',
     name: 'Fit notes to chords',
     blurb: 'Nudges notes so they agree with the chords underneath.',
-    words: 'snap quantise scale pitch correct harmony',
+    words: 'snap scale quantize quantise pitch correct harmony',
     params: { to: choice('Allow', 'Scale notes', ['Scale notes', 'Chord notes', 'Chord on the beat, scale between']), amount: pct('Strength', 1), seed: seed('Seed', 1, { more: true }) },
     inputs: { notes: { type: 'notes', label: 'Notes' }, h: { type: 'harmony', label: 'Chords' } },
     outputs: { out: out('notes', 'Notes') },
