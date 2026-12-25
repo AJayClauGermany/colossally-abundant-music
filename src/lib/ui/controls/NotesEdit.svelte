@@ -83,7 +83,7 @@
 </script>
 
 <div class="nodrag nopan">
-  <canvas bind:this={box} width={W} height={H} onpointerdown={down} onpointermove={moveTo} onpointerup={() => (drag = null)} ondblclick={(e) => { const i = at(e).i; if (i >= 0 && drawn) onchange({ ...value, notes: value.notes.filter((_, k) => k !== i) }); }} title="Click to add, drag to move, drag the right edge to stretch, double-click to remove"></canvas>
+  <canvas bind:this={box} width={W} height={H} onpointerdown={down} onpointermove={moveTo} onpointerup={() => (drag = null)} ondblclick={(e) => { const i = at(e).i; if (i >= 0 && drawn) onchange({ ...value, notes: value.notes.filter((_, k) => k !== i) }); }}></canvas>
   <div class="row">
     <span class="dim">{value.notes.length} notes, {noteName(range.lo + 3)}–{noteName(range.hi - 3)}</span>
     <button class="mini" onclick={() => resize(Math.max(1, value.len / 2))}>÷2</button>

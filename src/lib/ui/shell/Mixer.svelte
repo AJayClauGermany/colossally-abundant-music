@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tip } from '../help/tips.svelte';
   import { GM } from '../../core/gm';
   import type { Song } from '../../core/types';
   import { app } from '../../state/app.svelte';
@@ -15,10 +16,10 @@
       <div class="track">
         <i style:background={trackColor(i, app.dark)}></i>
         <span class="n"><b>{t.name}</b>{#if !t.drums && GM[t.program] !== t.name}<small class="dim">{GM[t.program]}</small>{/if}</span>
-        <button class="ms" aria-pressed={!!x.mute} onclick={() => app.setMix(t.id, { mute: !x.mute })} aria-label="Mute {t.name}">Mute</button>
-        <button class="ms solo" aria-pressed={!!x.solo} onclick={() => app.setMix(t.id, { solo: !x.solo })} aria-label="Solo {t.name}">Solo</button>
-        <input type="range" min="0" max="1" step="0.01" value={x.vol ?? t.vol} aria-label="Volume of {t.name}" title="Volume" oninput={(e) => app.setMix(t.id, { vol: +e.currentTarget.value })} />
-        <input class="pan" type="range" min="0" max="1" step="0.01" value={x.pan ?? t.pan} aria-label="Left to right, {t.name}" title="Left to right. Double-click for the middle." oninput={(e) => app.setMix(t.id, { pan: +e.currentTarget.value })} ondblclick={() => app.setMix(t.id, { pan: 0.5 })} />
+        <button class="ms" aria-pressed={!!x.mute} onclick={() => app.setMix(t.id, { mute: !x.mute })} aria-label="Mute {t.name}" {@attach tip('Silences this part. The quickest way to learn what it does.')}>Mute</button>
+        <button class="ms solo" aria-pressed={!!x.solo} onclick={() => app.setMix(t.id, { solo: !x.solo })} aria-label="Solo {t.name}" {@attach tip('Hear this part alone')}>Solo</button>
+        <input type="range" min="0" max="1" step="0.01" value={x.vol ?? t.vol} aria-label="Volume of {t.name}" {@attach tip('How loud this part is')} oninput={(e) => app.setMix(t.id, { vol: +e.currentTarget.value })} />
+        <input class="pan" type="range" min="0" max="1" step="0.01" value={x.pan ?? t.pan} aria-label="Left to right, {t.name}" {@attach tip({ text: 'Where it stands between your speakers.', ends: ['left', 'right'], more: 'Double-click for the middle.' })} oninput={(e) => app.setMix(t.id, { pan: +e.currentTarget.value })} ondblclick={() => app.setMix(t.id, { pan: 0.5 })} />
       </div>
     {:else}<p class="dim">Nothing is playing into the mixer yet.</p>{/each}
   </div>

@@ -1,5 +1,8 @@
 <script lang="ts">
   import { app } from '../../state/app.svelte';
+  import { getDef } from '../../core/graph';
+  import { nodeTip } from '../help/canvas-tips';
+  import { tip } from '../help/tips.svelte';
   import Icon from '../Icon.svelte';
   import { CATEGORIES, search } from './catalog';
   let { onadd, ongrab, onclose }: { onadd: (type: string) => void; /** The browser hides what is being dragged until it is dropped, so say it up front */ ongrab: (type: string) => void; onclose: () => void } = $props();
@@ -11,7 +14,7 @@
 </script>
 
 {#snippet item(type: string, name: string, blurb: string, tint: string)}
-  <button class="item" draggable="true" title="Drag onto the canvas, or click to add" ondragstart={(e) => { ongrab(type); e.dataTransfer!.setData('application/x-cam-node', type); e.dataTransfer!.effectAllowed = 'copy'; }} onclick={() => onadd(type)}>
+  <button class="item" draggable="true" {@attach tip(() => ({ ...nodeTip(getDef(type)!), text: undefined, facts: [['Use it', 'Click, or drag it onto a wire or the canvas']] }))} ondragstart={(e) => { ongrab(type); e.dataTransfer!.setData('application/x-cam-node', type); e.dataTransfer!.effectAllowed = 'copy'; }} onclick={() => onadd(type)}>
     <i style:background="var(--w-{tint})"></i><span><b>{name}</b><small>{blurb}</small></span>
   </button>
 {/snippet}

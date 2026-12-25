@@ -1,16 +1,23 @@
 <script lang="ts">
   import { CATEGORIES, search, type Loose } from './catalog';
-  let { x, y, loose, onpick, onclose }: { x: number; y: number; loose: Loose | null; onpick: (type: string, port?: string) => void; onclose: () => void } = $props();
+  import { nodeTip } from '../help/canvas-tips';
+  import { tip } from '../help/tips.svelte';
+  import { app } from '../../state/app.svelte';
+  let { x, y, loose, swap, onpick, onclose }: { x: number; y: number; loose: Loose | null; /** Name of the node being swapped for another kind */ swap?: string; onpick: (type: string, port?: string) => void; onclose: () => void } = $props();
   let q = $state('');
   let at = $state(0);
-  const hits = $derived(search(q, loose).slice(0, 40));
+  const hits = $derived(search(q, loose).slice(0, swap ? 120 : 40));
   const tint = (cat: string) => `var(--w-${CATEGORIES.find((c) => c.id === cat)!.tint})`;
   let list = $state<HTMLDivElement>();
   let field = $state<HTMLInputElement>();
   // Focus after the pointer event that opened this has finished, or the canvas takes it back.
   $effect(() => {
     const t = setTimeout(() => field?.focus(), 30);
-    return () => clearTimeout(t);
+    app.popup = true;
+    return () => {
+      clearTimeout(t);
+      app.popup = false;
+    };
   });
   function key(e: KeyboardEvent) {
     e.stopPropagation();
@@ -28,10 +35,10 @@
 
 <button class="veil" aria-label="Close" onclick={onclose}></button>
 <div class="pop" style:left="{left}px" style:top="{top}px" role="dialog" aria-label="Add a node">
-  <input class="field" bind:this={field} placeholder={loose ? (loose.needs === 'input' ? 'Send this to…' : 'Get this from…') : 'Add a node…'} bind:value={q} oninput={() => (at = 0)} onkeydown={key} />
+  <input class="field" bind:this={field} placeholder={swap ? `Swap ${swap} for…` : loose ? (loose.needs === 'input' ? 'Send this to…' : 'Get this from…') : 'Add a node…'} bind:value={q} oninput={() => (at = 0)} onkeydown={key} />
   <div class="list scroll" bind:this={list}>
     {#each hits as h, i (h.def.type)}
-      <button class={{ at: i === at }} onpointermove={() => (at = i)} onclick={() => onpick(h.def.type, h.port)}><i style:background={tint(h.def.cat)}></i><span><b>{h.def.name}</b><small>{h.def.blurb}</small></span></button>
+      <button class={{ at: i === at }} {@attach tip(() => ({ ...nodeTip(h.def), text: undefined }))} onpointermove={() => (at = i)} onclick={() => onpick(h.def.type, h.port)}><i style:background={tint(h.def.cat)}></i><span><b>{h.def.name}</b><small>{h.def.blurb}</small></span></button>
     {:else}<p class="dim">Nothing by that name. Try a simpler word, such as “echo” or “random”.</p>{/each}
   </div>
 </div>

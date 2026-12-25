@@ -1,5 +1,6 @@
 <script lang="ts">
   import { noteName } from '../../core/theory';
+  import { tip, type Tip } from '../help/tips.svelte';
   interface Props {
     label: string;
     value: number;
@@ -8,12 +9,12 @@
     step?: number;
     whole?: boolean;
     unit?: string;
-    hint?: string;
+    /** What to say when someone points at it */ explain?: () => Tip;
     /** Set by a wire: shown but not editable */ driven?: boolean;
     onchange: (v: number) => void;
     def?: number;
   }
-  let { label, value, min, max, step, whole = false, unit, hint, driven = false, onchange, def }: Props = $props();
+  let { label, value, min, max, step, whole = false, unit, explain, driven = false, onchange, def }: Props = $props();
   let typing = $state(false);
   let field = $state<HTMLInputElement>();
   // Whole ranges move in whole steps; others in about 200 steps.
@@ -37,7 +38,7 @@
   }
 </script>
 
-<div class={['fader nodrag nopan', { driven }]} title={hint}>
+<div class={['fader nodrag nopan', { driven }]} {@attach tip(explain)}>
   <div class="fill" style:left="{Math.min(at, zero) * 100}%" style:right="{(1 - Math.max(at, zero)) * 100}%"></div>
   <span class="label">{label}</span>
   {#if typing}
@@ -45,7 +46,7 @@
     <input bind:this={field} class="type mono" autofocus value={unit === '%' ? Math.round(value * 100) : Math.round(value * 1000) / 1000} aria-label="{label}, type a number" onblur={type} onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Enter') field?.blur(); if (e.key === 'Escape') typing = false; }} />
   {:else}
     <input type="range" {min} {max} step={s} {value} disabled={driven} aria-label={label} aria-valuetext={show} oninput={(e) => onchange(Number(e.currentTarget.value))} ondblclick={() => def !== undefined && onchange(def)} />
-    <button class="value mono" disabled={driven} title="Click to type a number" onclick={() => (typing = true)}>{show}</button>
+    <button class="value mono" disabled={driven} onclick={() => (typing = true)}>{show}</button>
   {/if}
 </div>
 

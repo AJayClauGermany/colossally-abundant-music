@@ -2,16 +2,24 @@
   import { Background, BackgroundVariant, Controls, MiniMap, SvelteFlow, useSvelteFlow, type Connection, type Edge, type Node } from '@xyflow/svelte';
   import { untrack } from 'svelte';
   import { canLink, canSplice, NODE_W } from '../../core/doc';
+  import { dissolve, replaceNode } from '../../core/wrangle';
   import { getDef, inputType } from '../../core/graph';
   import { app } from '../../state/app.svelte';
+  import { socketTip, wireTip } from '../help/canvas-tips';
+  import { tip, tipFor } from '../help/tips.svelte';
   import Icon from '../Icon.svelte';
+  import { canvas, hear, keysOf } from '../keys/commands';
+  import { portType, nodeName } from '../wires';
   import Cable from './Cable.svelte';
   import { CATEGORIES, type Loose } from './catalog';
+  import { follow, nodeAt, type Gesture } from './gestures';
   import Inspector from './Inspector.svelte';
   import NodeCard from './NodeCard.svelte';
   import NoteCard from './NoteCard.svelte';
   import Palette from './Palette.svelte';
   import QuickAdd from './QuickAdd.svelte';
+  import ToolMenu from './ToolMenu.svelte';
+  import WireKey from './WireKey.svelte';
 
   const flow = useSvelteFlow();
   const nodeTypes = { card: NodeCard, note: NoteCard } as never;
@@ -19,7 +27,10 @@
   let nodes = $state.raw<Node[]>([]);
   let edges = $state.raw<Edge[]>([]);
   let palette = $state(innerWidth > 1100);
-  let adding = $state<{ x: number; y: number; loose: Loose | null } | null>(null);
+  let adding = $state<{ x: number; y: number; loose: Loose | null; /** Swap this node instead of adding one */ swap?: string } | null>(null);
+  let menu = $state<{ x: number; y: number; pick?: [string, string] } | null>(null);
+  let gesture = $state.raw<Gesture | null>(null);
+  let details = $state(true);
   let pane = $state<HTMLDivElement>();
 
   // The document is the truth; the canvas keeps a copy it can drag around freely.
@@ -41,7 +52,7 @@
         const quiet = !!app.nodes.get(e.to)?.bypass;
         const o = oldE.get(e.id);
         if (o && (o.data as { quiet: boolean }).quiet === quiet) return o;
-        return { id: e.id, type: 'cable', source: e.from, sourceHandle: e.fromPort, target: e.to, targetHandle: e.toPort, data: { color: `var(--w-${t})`, quiet } };
+        return { id: e.id, type: 'cable', source: e.from, sourceHandle: e.fromPort, target: e.to, targetHandle: e.toPort, data: { type: t, quiet } };
       });
     });
   });
@@ -88,40 +99,104 @@
   const point = (e: MouseEvent | TouchEvent) => ('changedTouches' in e ? e.changedTouches[0] : e);
   const loose = (id: string) => !app.doc.edges.some((e) => e.from === id || e.to === id);
   let dragged = '';
-  const typing = (e: Event) => (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]');
-  function key(e: KeyboardEvent) {
-    if (app.view !== 'nodes' || app.dialog || adding || typing(e)) return;
-    const cmd = e.ctrlKey || e.metaKey;
-    if (!cmd && (e.key === 'a' || e.key === '/' || e.key === 'Tab')) {
-      if (e.key === 'Tab') return;
+  /** The canvas calls this from inside an effect. Untracked, or every selection made in code would be undone at once. */
+  const picked = ({ nodes: ns }: { nodes: Node[] }) =>
+    untrack(() => {
+      const ids = ns.map((n) => n.id);
+      if ([...ids].sort().join() !== [...app.selection].sort().join()) app.selection = ids;
+    });
+  const typing = (e: Event) => (e.target as HTMLElement)?.closest?.('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]');
+
+  // Menus open where the pointer is, as long as it is over the canvas.
+  let mouse: { x: number; y: number } | null = null;
+  const here = () => mouse ?? centre();
+  $effect(() => {
+    canvas.add = () => (adding = { ...here(), loose: null });
+    canvas.replace = () => (adding = { ...here(), loose: null, swap: app.selection[0] });
+    canvas.menu = () => (menu = here());
+    canvas.focus = () => void flow.fitView({ nodes: app.selection.map((id) => ({ id })), padding: 0.35, maxZoom: 1.4, duration: 300 });
+    canvas.list = () => (palette = !palette);
+    canvas.side = () => (details = !details);
+    canvas.remove = () => {
+      const ids = new Set(app.selection);
+      app.remove([...ids], edges.filter((e) => e.selected && !ids.has(e.source) && !ids.has(e.target)).map((e) => e.id));
+    };
+    const off = [tipFor('.svelte-flow__handle', (el) => (app.wiring ? null : socketTip(app, el))), tipFor('.svelte-flow__edge', (el) => wireTip(app, el))];
+    return () => {
+      off.forEach((f) => f());
+      for (const k of Object.keys(canvas) as (keyof typeof canvas)[]) delete canvas[k];
+      app.wiring = null;
+      app.litWire = null;
+    };
+  });
+  /** The right button wires and cuts, and Ctrl Shift click listens. Everything else is left to the canvas. */
+  function press(e: PointerEvent) {
+    if (e.pointerType !== 'mouse' || !(e.target as Element).closest('.svelte-flow__renderer, .svelte-flow__pane') || typing(e)) return;
+    if (e.button === 2) {
       e.preventDefault();
-      adding = { ...centre(), loose: null };
-    } else if (cmd && e.key === 'd') {
+      e.stopPropagation();
+      const over = nodeAt(e.clientX, e.clientY);
+      follow(e, pane!, {
+        show: (g) => (gesture = g),
+        pick: (a, b, x, y) => (menu = { x, y, pick: [a, b] }),
+        menu: (x, y) => {
+          if (over && !app.selection.includes(over)) app.selection = [over];
+          menu = { x, y };
+        },
+      });
+    } else if (e.button === 0 && e.shiftKey && (e.ctrlKey || e.metaKey)) {
+      const id = nodeAt(e.clientX, e.clientY);
+      if (!id) return;
       e.preventDefault();
-      app.duplicate();
-    } else if (cmd && e.key === 'a') {
-      e.preventDefault();
-      app.selection = app.doc.nodes.map((n) => n.id);
-    } else if (!cmd && e.key === 'b' && app.selection.length) for (const id of app.selection) app.patch(id, { bypass: app.nodes.get(id)?.bypass ? undefined : true });
-    else if (!cmd && e.key === 'f') app.fit++;
+      e.stopPropagation();
+      app.selection = [id];
+      hear(id);
+    }
+  }
+  const line = $derived.by(() => {
+    const g = gesture;
+    if (!g || !pane) return null;
+    const b = pane.getBoundingClientRect();
+    const pts = g.points.map(([x, y]) => [x - b.left, y - b.top] as const);
+    return { pts: pts.map((p) => p.join()).join(' '), end: pts[pts.length - 1], start: pts[0] };
+  });
+  $effect(() => {
+    const marks = gesture && gesture.kind !== 'cut' ? [gesture.from, gesture.over] : [];
+    for (const el of pane?.querySelectorAll<HTMLElement>('.svelte-flow__node') ?? []) el.classList.toggle('aim', marks.includes(el.dataset.id!));
+    const cut = new Set(gesture?.hit ?? []);
+    for (const el of pane?.querySelectorAll<HTMLElement>('.svelte-flow__edge') ?? []) el.classList.toggle('cut', cut.has(el.dataset.id!));
+  });
+  const onpage = (e: ClipboardEvent) => app.view === 'nodes' && !app.dialog && !typing(e);
+  function copy(e: ClipboardEvent, cut: boolean) {
+    if (!onpage(e) || !app.selection.length || getSelection()?.toString()) return;
+    const n = app.selection.length;
+    e.clipboardData?.setData('text/plain', app.copyText());
+    e.preventDefault();
+    if (cut) {
+      app.commit(dissolve(app.doc, app.selection));
+      app.selection = [];
+    }
+    app.say(`${cut ? 'Cut' : 'Copied'} ${n} ${n === 1 ? 'node' : 'nodes'}`, cut);
   }
 </script>
 
-<svelte:window onkeydown={key} oncopy={(e) => { if (app.view === 'nodes' && !typing(e) && app.selection.length && !getSelection()?.toString()) { e.clipboardData?.setData('text/plain', app.copyText()); e.preventDefault(); app.say(`Copied ${app.selection.length} ${app.selection.length === 1 ? 'node' : 'nodes'}`); } }} onpaste={(e) => { if (app.view === 'nodes' && !typing(e) && app.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); }} />
+<svelte:window oncopy={(e) => copy(e, false)} oncut={(e) => copy(e, true)} onpaste={(e) => { if (onpage(e) && app.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); }} />
 
 <div class="wrap">
   {#if palette}<Palette ongrab={(t) => (dragged = t)} onadd={addFromList} onclose={() => (palette = false)} />{/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="pane" bind:this={pane} ondragover={(e) => { if (e.dataTransfer?.types.includes('application/x-cam-node')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; app.hotWire = wireAt(e.clientX, e.clientY, dragged); } }} ondragleave={() => (app.hotWire = null)} ondrop={(e) => { const t = e.dataTransfer?.getData('application/x-cam-node'); if (!t) return; e.preventDefault(); const w = wireAt(e.clientX, e.clientY, t); app.hotWire = null; if (w) { const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }); app.addOnWire(w, t, p.x - NODE_W / 2, p.y - 20); } else add(t, { x: e.clientX, y: e.clientY + 40 }); }}
+  <div class="pane" style:--wire={app.wiring ? `var(--w-${app.wiring.type})` : null} bind:this={pane} ondragover={(e) => { if (e.dataTransfer?.types.includes('application/x-cam-node')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; app.hotWire = wireAt(e.clientX, e.clientY, dragged); } }} ondragleave={() => (app.hotWire = null)} ondrop={(e) => { const t = e.dataTransfer?.getData('application/x-cam-node'); if (!t) return; e.preventDefault(); const w = wireAt(e.clientX, e.clientY, t); app.hotWire = null; if (w) { const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }); app.addOnWire(w, t, p.x - NODE_W / 2, p.y - 20); } else add(t, { x: e.clientX, y: e.clientY + 40 }); }}
+    onpointerdowncapture={press} oncontextmenu={(e) => { if (!typing(e)) e.preventDefault(); }} onpointermove={(e) => (mouse = { x: e.clientX, y: e.clientY })} onpointerleave={() => (mouse = null)}
     ondblclick={(e) => { if ((e.target as HTMLElement).classList.contains('svelte-flow__pane')) adding = { x: e.clientX, y: e.clientY, loose: null }; }}>
-    <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} minZoom={0.12} maxZoom={1.8} zoomOnDoubleClick={false} forceColorMode={app.dark ? 'dark' : 'light'} connectionRadius={34} deleteKey={['Delete', 'Backspace']} multiSelectionKey={['Shift', 'Meta', 'Control']} selectionKey="Shift" panOnScroll={false} proOptions={{ hideAttribution: false }}
+    <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} minZoom={0.12} maxZoom={1.8} zoomOnDoubleClick={false} forceColorMode={app.dark ? 'dark' : 'light'} connectionRadius={34} deleteKey={[]} multiSelectionKey={['Shift', 'Meta', 'Control']} selectionKey="Shift" panOnScroll={false} proOptions={{ hideAttribution: false }}
       isValidConnection={(c) => canLink(app.doc, toLink(c as Connection))}
       onbeforeconnect={(c) => { app.link(toLink(c)); return false; }}
-      onbeforedelete={async ({ nodes: ns, edges: es }) => { app.remove(ns.map((n) => n.id), es.filter((e) => !ns.some((n) => n.id === e.source || n.id === e.target)).map((e) => e.id)); return false; }}
       onnodedrag={({ nodes: ns, event }) => { const n = ns.length === 1 && app.nodes.get(ns[0].id); app.hotWire = n && loose(n.id) ? wireAt(point(event).clientX, point(event).clientY, n.type) : null; }}
       onnodedragstop={({ nodes: ns }) => { const w = app.hotWire; app.hotWire = null; if (w) app.moveOntoWire(w, ns[0].id, ns[0].position); else app.move(Object.fromEntries(ns.map((n) => [n.id, n.position]))); }}
-      onselectionchange={({ nodes: ns }) => { const ids = ns.map((n) => n.id); if (ids.join() !== app.selection.join()) app.selection = ids; }}
+      onselectionchange={picked}
+      onconnectstart={(_, s) => { const t = s.nodeId && s.handleId && portType(app, s.nodeId, s.handleId, s.handleType === 'source'); app.wiring = t ? { id: s.nodeId!, port: s.handleId!, out: s.handleType === 'source', type: t } : null; }}
       onconnectend={(e, s) => {
+        app.wiring = null;
         if (s.isValid || s.toNode || !s.fromNode || !s.fromHandle) return;
         const n = app.nodes.get(s.fromNode.id);
         const def = n && getDef(n.type);
@@ -137,14 +212,20 @@
     </SvelteFlow>
     <div class="bar">
       {#if !palette}<button class="btn" onclick={() => (palette = true)}><Icon name="plus" size={16} />Add nodes</button>{/if}
-      <button class="btn" onclick={() => app.tidy()} title="Line everything up"><Icon name="tidy" size={16} />Tidy up</button>
-      <button class="btn" onclick={() => app.roll()} title="New dice for every node that is not locked"><Icon name="dice" size={16} />Roll everything</button>
+      <button class="btn" onclick={() => app.tidy()} {@attach tip({ text: 'Lines everything up, from left to right.', keys: keysOf('tidy'), title: 'Tidy up' })}><Icon name="tidy" size={16} />Tidy up</button>
+      <button class="btn" onclick={() => app.roll()} {@attach tip({ title: 'Roll everything', text: 'New dice for every node. Lock the ones you want to keep.', keys: keysOf('rollall') })}><Icon name="dice" size={16} />Roll everything</button>
     </div>
-    {#if app.doc.nodes.length < 2}<p class="empty">Double-click anywhere to add a node, then drag from one dot to another to wire them.</p>{/if}
+    <WireKey />
+    {#if gesture && line}
+      <svg class="draw" aria-hidden="true"><polyline points={line.pts} class={gesture.kind} />{#if gesture.kind !== 'cut' && gesture.from}<circle cx={line.start[0]} cy={line.start[1]} r="5" />{/if}</svg>
+      {#if gesture.text}<p class="say" style:left="{line.end[0] + 16}px" style:top="{line.end[1] + 14}px">{gesture.text}</p>{/if}
+    {/if}
+    {#if app.doc.nodes.length < 2}<p class="empty">Double-click anywhere to add a node, then drag from one shape to a matching one to wire them.</p>{/if}
   </div>
-  <Inspector />
+  {#if details}<Inspector />{/if}
 </div>
-{#if adding}<QuickAdd x={adding.x} y={adding.y} loose={adding.loose} onclose={() => (adding = null)} onpick={(type, port) => { const { x, y, loose } = adding!; adding = null; add(type, { x, y }, port, loose); }} />{/if}
+{#if adding}{#key adding}<QuickAdd x={adding.x} y={adding.y} loose={adding.loose} swap={adding.swap && nodeName(app, adding.swap)} onclose={() => (adding = null)} onpick={(type, port) => { const { x, y, loose, swap } = adding!; adding = null; if (swap) app.commit(replaceNode(app.doc, swap, type)); else add(type, { x, y }, port, loose); }} />{/key}{/if}
+{#if menu}<ToolMenu x={menu.x} y={menu.y} pick={menu.pick} onclose={() => (menu = null)} />{/if}
 
 <style>
   .wrap { position: relative; display: flex; height: 100%; min-height: 0; }
@@ -157,10 +238,17 @@
   .pane :global(.svelte-flow__controls-button) { width: 30px; height: 30px; border: 0; border-bottom: 1px solid var(--line); background: var(--raise); color: var(--ink); fill: currentColor; display: grid; place-items: center; }
   .pane :global(.svelte-flow__controls-button svg) { max-width: 12px; max-height: 12px; }
   .pane :global(.svelte-flow__minimap) { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .pane :global(.svelte-flow__connection-path) { stroke: var(--ink); stroke-width: 2.6; }
+  .pane :global(.svelte-flow__connection-path) { stroke: var(--wire, var(--ink)); stroke-width: 2.6; }
   .pane :global(.svelte-flow__attribution) { color: var(--dim); font-size: 10px; }
   .pane :global(.svelte-flow__attribution a) { color: inherit; }
   .pane :global(.svelte-flow__edge:hover .svelte-flow__edge-path) { stroke-width: 4.5 !important; }
+  .pane :global(.svelte-flow__edge.cut .svelte-flow__edge-path) { stroke: var(--bad) !important; stroke-dasharray: 5 5; }
+  .pane :global(.svelte-flow__node.aim > .card) { outline: 3px solid var(--sun); }
+  .draw { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; }
+  .draw polyline { fill: none; stroke: var(--sun-deep); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .draw polyline.cut { stroke: var(--bad); stroke-width: 2; }
+  .draw circle { fill: var(--sun-deep); }
+  .say { position: absolute; z-index: 7; padding: 4px 10px; border-radius: 7px; background: var(--ink); color: var(--panel); font-size: 12.5px; white-space: nowrap; pointer-events: none; }
   .pane :global(.svelte-flow__selection) { background: color-mix(in oklab, var(--leaf), transparent 88%); border: 1px solid var(--leaf); }
   @media (max-width: 760px) { .pane :global(.svelte-flow__minimap) { display: none; } }
 </style>

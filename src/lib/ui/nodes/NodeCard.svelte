@@ -1,8 +1,14 @@
 <script lang="ts">
   import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/svelte';
+  import { canLink } from '../../core/doc';
   import { getDef, inputType, paramPort } from '../../core/graph';
+  import type { PortType } from '../../core/types';
   import { app } from '../../state/app.svelte';
+  import { nodeTip } from '../help/canvas-tips';
+  import { tip } from '../help/tips.svelte';
   import Icon from '../Icon.svelte';
+  import Socket from '../Socket.svelte';
+  import { hear, keysOf } from '../keys/commands';
   import Param from '../controls/Param.svelte';
   import Preview from './Preview.svelte';
 
@@ -20,6 +26,14 @@
   const first = $derived(outs.length ? app.previews[id]?.[outs[0][0]] : undefined);
   const tall = $derived(first?.type === 'grid' && first.h > 12 ? 60 : 44);
   let renaming = $state(false);
+  /** While a wire is being dragged, says which sockets would take it. */
+  const fit = (port: string, out: boolean): string => {
+    const w = app.wiring;
+    if (!w || (w.id === id && w.port === port && w.out === out)) return '';
+    if (w.out === out || w.id === id) return 'no';
+    return canLink(app.doc, out ? { from: id, fromPort: port, to: w.id, toPort: w.port } : { from: w.id, fromPort: w.port, to: id, toPort: port }) ? 'yes' : 'no';
+  };
+  const wave = $derived(app.ripple.far.get(id));
   const refresh = useUpdateNodeInternals();
   // Sockets move when rows appear or disappear, so the canvas has to measure again.
   $effect(() => {
@@ -30,30 +44,37 @@
   });
 </script>
 
+{#snippet socket(port: string, type: PortType, out: boolean, cls = '')}
+  <Handle type={out ? 'source' : 'target'} position={out ? Position.Right : Position.Left} id={port} class={[cls, `t-${type}`, fit(port, out)].join(' ')}>
+    {#if cls === 'multi'}<Socket {type} size={13} />{/if}<Socket {type} size={cls === 'soft' ? 11 : 15} />
+  </Handle>
+{/snippet}
+
 {#if node && def}
-  <div class={['card', { selected, bypass: node.bypass, bad: info?.error, live, locked: node.locked, out: node.type === 'output' }]}>
+  <div class={['card', { fed: app.fed.has(id), selected, bypass: node.bypass, bad: info?.error, live, locked: node.locked, out: node.type === 'output' }]}>
+    {#if wave !== undefined}{#key app.ripple.n}<i class="wave" style:animation-delay="{Math.min(wave, 9) * 110}ms"></i>{/key}{/if}
     <header>
       {#if renaming}
         <!-- svelte-ignore a11y_autofocus -->
         <input class="rename nodrag" autofocus value={node.title ?? def.name} aria-label="Name" onblur={(e) => { renaming = false; const t = e.currentTarget.value.trim(); app.patch(id, { title: t && t !== def.name ? t : undefined }); }} onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }} />
       {:else}
-        <button class="name" title={def.blurb} ondblclick={() => (renaming = true)}>{node.title ?? def.name}</button>
+        <button class="name" {@attach tip(() => nodeTip(def))} ondblclick={() => (renaming = true)}>{node.title ?? def.name}</button>
       {/if}
-      {#if node.locked}<span class="mark" title="Locked: dice and variations leave it alone"><Icon name="lock" size={13} /></span>{/if}
-      {#if dice && !node.locked && node.type !== 'seed'}<button class="tool nodrag" onclick={() => app.roll(id)} aria-label="Roll the dice" title="Roll the dice"><Icon name="dice" size={15} /></button>{/if}
-      {#if canHear}<button class={['tool nodrag', { on: live }]} onclick={() => (node.type === 'output' ? (app.stopListening(), app.toggle()) : app.listen(id))} aria-label={live ? 'Stop listening' : 'Listen to just this'} title={live ? 'Stop listening' : node.type === 'output' ? 'Play or pause' : 'Listen to just this'}><Icon name={live ? 'stop' : 'play'} size={13} /></button>{/if}
+      {#if node.locked}<span class="mark" {@attach tip('Locked. Dice and variations leave it alone.')}><Icon name="lock" size={13} /></span>{/if}
+      {#if dice && !node.locked && node.type !== 'seed'}<button class="tool nodrag" onclick={() => app.roll(id)} aria-label="Roll the dice" {@attach tip({ title: 'Roll the dice', text: 'A fresh take from this node only.', keys: keysOf('roll') })}><Icon name="dice" size={15} /></button>{/if}
+      {#if canHear}<button class={['tool nodrag', { on: live }]} onclick={() => (node.type === 'output' ? (app.stopListening(), app.toggle()) : live ? app.stopListening() : hear(id))} aria-label={live ? 'Stop listening' : 'Listen to just this'} {@attach tip(node.type === 'output' ? { title: 'Play or pause', keys: keysOf('play') } : { title: live ? 'Stop listening' : 'Listen to just this', text: live ? undefined : 'Hear what this step makes on its own, without the rest of the song.', keys: keysOf('hear') })}><Icon name={live ? 'stop' : 'play'} size={13} /></button>{/if}
     </header>
 
     {#each Object.entries(def.inputs) as [port, d] (port)}
-      <div class="row in" title={d.hint}>
-        <Handle type="target" position={Position.Left} id={port} style="--c: var(--w-{d.type})" class={d.multi ? 'multi' : ''} />
+      <div class="row in">
+        {@render socket(port, d.type, false, d.multi ? 'multi' : '')}
         <span>{d.label}</span>{#if !d.optional && !app.wired.has(`${id}.${port}`)}<em>needed</em>{/if}
       </div>
     {/each}
 
     {#each params as [key, d] (key)}
       <div class="row">
-        {#if paramPort(d)}<Handle type="target" position={Position.Left} id={key} style="--c: var(--w-{inputType(def, key)})" class="soft" />{/if}
+        {#if paramPort(d)}{@render socket(key, inputType(def, key)!, false, 'soft')}{/if}
         <div class="grow"><Param {node} name={key} def={d} /></div>
       </div>
     {/each}
@@ -65,12 +86,12 @@
     {:else if first}
       <div class="row view">
         <div class="grow"><Preview preview={first} height={tall} /></div>
-        {#if outs.length === 1}<Handle type="source" position={Position.Right} id={outs[0][0]} style="--c: var(--w-{outs[0][1].type})" />{/if}
+        {#if outs.length === 1}{@render socket(outs[0][0], outs[0][1].type, true)}{/if}
       </div>
     {/if}
     {#if outs.length > 1 || info?.error || !first}
       {#each outs as [port, o] (port)}
-        <div class="row end"><span>{o.label}</span><Handle type="source" position={Position.Right} id={port} style="--c: var(--w-{o.type})" /></div>
+        <div class="row end"><span>{o.label}</span>{@render socket(port, o.type, true)}</div>
       {/each}
     {/if}
     {#if node.type === 'output'}<p class="end-note dim">{app.song ? `${app.song.tracks.length} ${app.song.tracks.length === 1 ? 'track' : 'tracks'}` : ''}</p>{/if}
@@ -101,9 +122,16 @@
   .more:hover { color: var(--ink); }
   .error { margin: 6px 12px 4px; color: var(--bad); font-size: 12px; line-height: 1.35; }
   .end-note { padding: 0 12px; font-size: 12px; }
-  .card :global(.svelte-flow__handle) { width: 13px; height: 13px; border: 2.5px solid var(--raise); background: var(--c); border-radius: 50%; min-width: 0; min-height: 0; }
-  .card :global(.svelte-flow__handle::after) { content: ''; position: absolute; inset: -9px; border-radius: 50%; }
-  .card :global(.svelte-flow__handle.multi) { height: 22px; border-radius: 7px; }
-  .card :global(.svelte-flow__handle.soft) { width: 9px; height: 9px; border-width: 2px; }
-  .card :global(.svelte-flow__handle:hover) { box-shadow: 0 0 0 4px color-mix(in oklab, var(--c), transparent 65%); }
+  .fed { border-color: color-mix(in oklab, var(--leaf), var(--line) 35%); }
+  /* A soft pulse that follows a change from node to node. */
+  .wave { position: absolute; inset: -5px; border: 3px solid var(--sun); border-radius: 16px; opacity: 0; pointer-events: none; animation: wave 0.75s ease-out both; }
+  @keyframes wave { 0% { opacity: 0; inset: -1px; } 25% { opacity: 0.95; } 100% { opacity: 0; inset: -9px; } }
+  .card :global(.svelte-flow__handle) { display: grid; place-items: center; width: 17px; height: 17px; border: 0; background: none; border-radius: 0; min-width: 0; min-height: 0; transition: opacity 0.12s; }
+  .card :global(.svelte-flow__handle svg) { stroke: var(--raise); stroke-width: 3.4px; paint-order: stroke; pointer-events: none; transition: scale 0.12s; }
+  .card :global(.svelte-flow__handle::after) { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
+  .card :global(.svelte-flow__handle.multi) { height: 29px; }
+  .card :global(.svelte-flow__handle.soft) { width: 13px; height: 13px; }
+  .card :global(.svelte-flow__handle:hover svg) { scale: 1.3; }
+  .card :global(.svelte-flow__handle.yes svg) { scale: 1.35; }
+  .card :global(.svelte-flow__handle.no) { opacity: 0.16; }
 </style>

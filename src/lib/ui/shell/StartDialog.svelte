@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tip } from '../help/tips.svelte';
   import { readDoc } from '../../core/doc';
   import { readMidi } from '../../core/midi';
   import { abundantDoc, PRESETS } from '../../core/presets';
@@ -44,7 +45,7 @@
   <div class={['drop', { over }]} ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={() => (over = false)} ondrop={(e) => { e.preventDefault(); over = false; void file(e.dataTransfer?.files[0]); }}>
     {#if app.library.length}
       <h3>Saved in this browser</h3>
-      <ul>{#each app.library as s (s.id)}<li><button class="song" onclick={() => { app.openSaved(s); close(); }}><b>{s.name}</b><small class="dim">{day.format(s.at)}</small></button><button class="btn quiet icon" onclick={() => app.forget(s.id)} aria-label="Delete {s.name}" title="Delete"><Icon name="trash" size={16} /></button></li>{/each}</ul>
+      <ul>{#each app.library as s (s.id)}<li><button class="song" onclick={() => { app.openSaved(s); close(); }}><b>{s.name}</b><small class="dim">{day.format(s.at)}</small></button><button class="btn quiet icon" onclick={() => app.forget(s.id)} aria-label="Delete {s.name}" {@attach tip('Delete')}><Icon name="trash" size={16} /></button></li>{/each}</ul>
     {/if}
     <h3>Start from an example</h3>
     <div class="grid">

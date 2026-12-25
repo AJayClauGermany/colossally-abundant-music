@@ -2,6 +2,8 @@
   import { getDef } from '../../core/graph';
   import { app } from '../../state/app.svelte';
   import { trackColor } from '../colors';
+  import { tip } from '../help/tips.svelte';
+  import { keysOf } from '../keys/commands';
   import Icon from '../Icon.svelte';
   import Mixer from './Mixer.svelte';
   const song = $derived(app.heard);
@@ -59,17 +61,17 @@
 {#if app.mixerOpen && song}<Mixer {song} />{/if}
 <footer>
   <div class="move">
-    <button class="play" onclick={() => app.toggle()} disabled={!song} aria-label={app.player.playing ? 'Pause' : 'Play'}>
+    <button class="play" onclick={() => app.toggle()} disabled={!song} aria-label={app.player.playing ? 'Pause' : 'Play'} {@attach tip({ title: app.player.playing ? 'Pause' : 'Play', keys: keysOf('play') })}>
       {#if app.player.loading !== null}<svg class="ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" pathLength="1" stroke-dasharray="{Math.max(0.08, app.player.loading)} 1" /></svg>{/if}
       <Icon name={app.player.playing ? 'pause' : 'play'} size={24} />
     </button>
-    <button class="btn quiet icon small" onclick={() => app.audio.stop()} aria-label="Back to the start" title="Back to the start"><Icon name="stop" size={16} /></button>
+    <button class="btn quiet icon small" onclick={() => app.audio.stop()} aria-label="Back to the start" {@attach tip('Back to the start')}><Icon name="stop" size={16} /></button>
   </div>
   <div class="mid">
     {#if app.listening}
-      <div class="only"><span>Hearing only <b>{hearing}</b></span><button onclick={() => app.stopListening()}>Back to the song</button></div>
+      <div class="only"><span>{app.listening.before ? 'Hearing' : 'Hearing only'} <b>{hearing}</b></span><button onclick={() => (app.listening?.before ? app.hearBefore(false) : app.stopListening())}>Back to the song</button></div>
     {:else if song?.timing.sections.length}
-      <div class="sections">{#each song.timing.sections as s, i (i)}<button class={{ on: isLoop(s.t, s.d) }} style:left="{(s.t / len) * 100}%" style:width="{(s.d / len) * 100}%" title={isLoop(s.t, s.d) ? `Stop looping ${s.name}` : `Loop ${s.name}`} onclick={() => app.setLoop(isLoop(s.t, s.d) ? null : [s.t, s.t + s.d])}>{(s.d / len) * width < 24 ? '' : s.name}</button>{/each}</div>
+      <div class="sections">{#each song.timing.sections as s, i (i)}<button class={{ on: isLoop(s.t, s.d) }} style:left="{(s.t / len) * 100}%" style:width="{(s.d / len) * 100}%" {@attach tip({ title: s.name, text: isLoop(s.t, s.d) ? 'Click to stop looping it.' : 'Click to play this section over and over while you change things.' })} onclick={() => app.setLoop(isLoop(s.t, s.d) ? null : [s.t, s.t + s.d])}>{(s.d / len) * width < 24 ? '' : s.name}</button>{/each}</div>
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div class="roll" bind:clientWidth={width} role="slider" tabindex="0" aria-label="Position in the song" aria-valuemin={0} aria-valuemax={Math.round(len)} aria-valuenow={Math.round(app.beat)} aria-valuetext={now} onpointerdown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); seek(e); }} onkeydown={nudge}>
@@ -81,9 +83,9 @@
   </div>
   <span class="time mono">{now} <span class="dim">/ {total}</span></span>
   <div class="right">
-    <button class="btn quiet icon" aria-pressed={app.repeat} onclick={() => app.setRepeat(!app.repeat)} aria-label="Repeat" title="Repeat"><Icon name="repeat" /></button>
-    <label class="vol" title="Volume"><Icon name="volume" /><input type="range" min="0" max="1" step="0.01" value={app.volume} aria-label="Volume" oninput={(e) => app.setVolume(+e.currentTarget.value)} /></label>
-    <button class="btn quiet" aria-pressed={app.mixerOpen} onclick={() => (app.mixerOpen = !app.mixerOpen)} aria-label="Mixer"><Icon name="mixer" /><span class="t">Mixer</span></button>
+    <button class="btn quiet icon" aria-pressed={app.repeat} onclick={() => app.setRepeat(!app.repeat)} aria-label="Repeat" {@attach tip({ title: 'Repeat', text: 'Starts over when the song ends.' })}><Icon name="repeat" /></button>
+    <label class="vol" {@attach tip('Volume')}><Icon name="volume" /><input type="range" min="0" max="1" step="0.01" value={app.volume} aria-label="Volume" oninput={(e) => app.setVolume(+e.currentTarget.value)} /></label>
+    <button class="btn quiet" aria-pressed={app.mixerOpen} onclick={() => (app.mixerOpen = !app.mixerOpen)} aria-label="Mixer" {@attach tip({ title: 'Mixer', text: 'How loud each part is and where it stands. Mute one to hear what it was doing.' })}><Icon name="mixer" /><span class="t">Mixer</span></button>
   </div>
 </footer>
 
