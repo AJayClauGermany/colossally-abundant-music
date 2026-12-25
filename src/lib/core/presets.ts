@@ -65,7 +65,7 @@ export const PRESETS: Preset[] = [
         {
           rule: ['automaton', { rule: 110, w: 256, h: 18, skip: 24 }], beat: ['automaton', { rule: 90, w: 128, h: 12, skip: 9 }],
           chords: ['progression', { preset: 'Dorian groove', key: 2, scale: 'Dorian', each: 8 }],
-          notes: ['gridnotes', { voices: 2, lowest: 57 }], drums: ['drumgrid', { rows: 4, loud: 0.6 }], count: ['gridnumbers', { how: 'Highest cell' }], bassr: ['euclid', { hits: 7, steps: 16 }], line: ['playnumbers', { lo: 36, hi: 50, stick: 1 }],
+          notes: ['gridnotes', { voices: 2, lowest: 57 }], drums: ['drumgrid', { rows: 4, loud: 0.6 }], count: ['gridnumbers', { how: 'As binary' }], bassr: ['euclid', { hits: 7, steps: 16 }], line: ['playnumbers', { lo: 36, hi: 50, stick: 1 }],
           bells: ['instrument', { program: 11, vol: 0.8, reverb: 0.5 }], bass: ['instrument', { program: 38, vol: 0.8, reverb: 0.05 }], arr: ['arrange', { block: 16, ...plan('xxxx.xxxxx', '.xxxxxx.x.', '..xx.xx.xx') }], out: ['output', { bpm: 112 }],
         },
         ['rule>notes.grid', 'rule>count.grid', 'chords>notes.harmony', 'beat>drums.grid', 'count>line.x', 'bassr>line.r', 'chords>line.h', 'notes>bells.notes', 'line>bass.notes', 'bells>arr.a', 'bass>arr.b', 'drums>arr.c', 'arr>out.tracks', 'arr.timing>out.timing', 'chords>out.h'],

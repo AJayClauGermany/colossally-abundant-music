@@ -153,7 +153,7 @@ register(
     cat: 'transform',
     name: 'Shape loudness',
     blurb: 'Get louder, get softer, add accents, or let numbers draw the volume.',
-    words: 'velocity crescendo fade dynamics accent compress',
+    words: 'velocity volume fade crescendo dynamics accent compress',
     params: { level: float('Overall', 1, 0, 2), from: float('At the start', 1, 0, 2), to: float('At the end', 1, 0, 2), even: pct('Even out', 0), accent: pct('Accent the bar', 0), beats: int('Beats per bar', 4, 2, 12, { more: true }) },
     inputs: { ...notesIn, curve: { type: 'numbers', label: 'Shape', optional: true } },
     outputs: notesOut,

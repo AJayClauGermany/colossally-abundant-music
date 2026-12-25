@@ -3,6 +3,7 @@ import { deflateSync, inflateSync } from 'fflate';
 import { canConvert, defaultParams, getDef, inputType, NUMERIC, paramPort, wouldLoop, type Doc, type GEdge, type GNode } from './graph';
 import { REROLL_NAMES, rerollSeeds } from './nodes/abundant';
 import { Rng } from './rng';
+import type { PortType } from './types';
 import { clamp } from './theory';
 
 export const uid = () => Math.random().toString(36).slice(2, 8);
@@ -47,6 +48,30 @@ export function link(doc: Doc, l: Link): Doc {
   const multi = def.inputs[l.toPort]?.multi;
   const same = (e: GEdge) => e.to === l.to && e.toPort === l.toPort && (!multi || (e.from === l.from && e.fromPort === l.fromPort));
   return { ...doc, edges: [...doc.edges.filter((e) => !same(e)), { ...l, id: uid() + uid() }] };
+}
+/** The way through a node for a given kind of signal: [socket in, socket out]. */
+function wayThrough(type: string, t: PortType): [string, string] | null {
+  const def = getDef(type);
+  if (!def) return null;
+  const list = [...(def.pass ? [def.pass] : []), ...Object.keys(def.inputs).flatMap((i) => Object.keys(def.outputs).map((o) => [i, o] as [string, string]))];
+  return list.find(([i, o]) => def.inputs[i]?.type === t && def.outputs[o]?.type === t) ?? null;
+}
+/** Whether a node of this kind could sit in the middle of a wire. */
+export function canSplice(doc: Doc, edgeId: string, type: string): boolean {
+  const e = doc.edges.find((x) => x.id === edgeId);
+  const src = e && doc.nodes.find((n) => n.id === e.from);
+  const t = src && getDef(src.type)?.outputs[e.fromPort]?.type;
+  return !!t && !!wayThrough(type, t);
+}
+/** Puts an unwired node into the middle of a wire. */
+export function splice(doc: Doc, edgeId: string, nodeId: string): Doc {
+  const e = doc.edges.find((x) => x.id === edgeId);
+  const n = doc.nodes.find((x) => x.id === nodeId);
+  if (!e || !n || doc.edges.some((x) => x.from === nodeId || x.to === nodeId) || !canSplice(doc, edgeId, n.type)) return doc;
+  const t = getDef(doc.nodes.find((x) => x.id === e.from)!.type)!.outputs[e.fromPort].type;
+  const [i, o] = wayThrough(n.type, t)!;
+  const cut = { ...doc, edges: doc.edges.filter((x) => x !== e) };
+  return link(link(cut, { from: e.from, fromPort: e.fromPort, to: nodeId, toPort: i }), { from: nodeId, fromPort: o, to: e.to, toPort: e.toPort });
 }
 export function remove(doc: Doc, nodes: string[], edges: string[] = []): Doc {
   const gone = new Set(nodes);
@@ -152,6 +177,9 @@ export function tidy(doc: Doc): Doc {
 
 // ------------------------------------------------------------------ variations
 
+/** Knobs variations leave alone: they set how long the piece is or how it is mixed, not how it feels. */
+const KEEP = new Set(['len', 'bars', 'columns', 'beatsPerBar', 'vol', 'block', 'w', 'times']);
+
 export interface VaryOptions {
   /** 0 barely different .. 1 very different */ amount: number;
   seeds: boolean;
@@ -191,14 +219,14 @@ export function vary(doc: Doc, seed: number, o: VaryOptions): Doc {
           if (o.seeds && roll < 0.15 + o.amount * 0.85) set(k, 1 + Math.floor(x * 99999));
         } else if (n.type === 'seed' && k === 'value') {
           if (o.seeds && !(small && drivesAbundant(doc, n.id)) && roll < 0.3 + o.amount) set(k, String(1 + Math.floor(x * 999999)));
-        } else if ((d.kind === 'float' || d.kind === 'int') && o.numbers && !['len', 'bars', 'columns', 'beatsPerBar', 'vol'].includes(k) && !(n.type === 'output' && k !== 'bpm')) {
+        } else if ((d.kind === 'float' || d.kind === 'int') && o.numbers && !KEEP.has(k) && !(n.type === 'output' && k !== 'bpm')) {
           if (roll < o.amount * 0.45) {
             const span = (d.max ?? 1) - (d.min ?? 0);
             const near = k === 'bpm' ? 30 : Math.min(span, Math.max(Math.abs(Number(cur)) * 1.5, span * 0.12));
             const v = clamp(Number(cur) + g * near * (0.12 + 0.4 * o.amount), d.min ?? -1e9, d.max ?? 1e9);
             set(k, d.kind === 'int' ? Math.round(v) : Math.round(v * 1000) / 1000);
           }
-        } else if (d.kind === 'choice' && o.choices && !['key', 'step', 'each'].includes(k) && roll < o.amount * 0.18) {
+        } else if (d.kind === 'choice' && o.choices && n.type !== 'output' && !['key', 'step', 'each'].includes(k) && roll < o.amount * 0.18) {
           const v = d.options![Math.floor(x * d.options!.length)];
           set(k, typeof v === 'string' ? v : v[0]);
         } else if (d.kind === 'program' && o.choices && roll < o.amount * 0.3) set(k, clamp(Math.floor(Number(cur) / 8) * 8 + Math.floor(x * 8), 0, 119));
@@ -230,9 +258,11 @@ export function takeApart(doc: Doc, id: string): Doc {
   ];
   parts.forEach(([port, type, params], i) => {
     const [nd, n] = addNode(d, port === 'melody' ? 'transpose' : type, am.x + NODE_W + 110, am.y - 260 + i * 250, port === 'melody' ? {} : params);
-    d = link(link(nd, { from: id, fromPort: port, to: n.id, toPort: 'notes' }), { from: n.id, fromPort: 'out', to: out.id, toPort: to.toPort! });
+    const label = getDef('abundant')!.outputs[port].label;
+    const named = patchNode(nd, n.id, { title: `${label}: ${getDef(n.type)!.name.toLowerCase()}` });
+    d = link(link(named, { from: id, fromPort: port, to: n.id, toPort: 'notes' }), { from: n.id, fromPort: 'out', to: out.id, toPort: to.toPort! });
   });
-  return patchNode(d, out.id, { x: am.x + 2 * (NODE_W + 110), y: am.y });
+  return tidy(d);
 }
 
 // ------------------------------------------------------------------ saving and sharing
