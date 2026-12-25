@@ -1,0 +1,51 @@
+@font-face { font-family: 'Bricolage'; src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: 'Instrument'; src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Spline Mono'; src: url('@fontsource-variable/spline-sans-mono/files/spline-sans-mono-latin-wght-normal.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
+
+:root {
+  --bg: #e9ede4; --panel: #f7f9f4; --raise: #ffffff; --sunk: #e4e9df; --line: #cfd7c9; --ink: #17211c; --dim: #56645b;
+  --sun: #ffc21f; --sun-deep: #e6a500; --on-sun: #2b2000; --leaf: #17684b; --bad: #b3261e;
+  --w-number: #b97400; --w-numbers: #cf4c18; --w-grid: #0b7d89; --w-rhythm: #c22a60; --w-notes: #4351d3; --w-harmony: #22854a; --w-timing: #636b74; --w-settings: #86582a;
+  --shadow: 0 1px 2px rgb(20 40 30 / 0.1), 0 6px 18px rgb(20 40 30 / 0.08);
+  --display: 'Bricolage', 'Instrument', system-ui, sans-serif; --body: 'Instrument', system-ui, sans-serif; --mono: 'Spline Mono', ui-monospace, monospace;
+  --r: 10px; --dock: 76px;
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --bg: #0e1411; --panel: #151d19; --raise: #1d2722; --sunk: #101713; --line: #2f3c35; --ink: #e9f0e9; --dim: #9aaa9f;
+  --sun: #ffc832; --sun-deep: #ffd769; --on-sun: #2b2000; --leaf: #6bd3a4; --bad: #ff8a80;
+  --w-number: #ffbb3d; --w-numbers: #ff8a58; --w-grid: #46cfda; --w-rhythm: #ff739f; --w-notes: #8e9bff; --w-harmony: #5fd88f; --w-timing: #abb6be; --w-settings: #d8a778;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 22px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 400 14px/1.45 var(--body); overflow: hidden; -webkit-font-smoothing: antialiased; }
+#app { height: 100dvh; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 20px; } h3 { font-size: 15px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; border-radius: 4px; }
+::selection { background: var(--sun); color: var(--on-sun); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); font-weight: 550; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--dim); }
+.btn:active:not(:disabled) { translate: 0 1px; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.sun { background: var(--sun); border-color: var(--sun-deep); color: var(--on-sun); }
+.btn.sun:hover:not(:disabled) { background: color-mix(in oklab, var(--sun), white 18%); }
+.btn.quiet { background: none; border-color: transparent; }
+.btn.quiet:hover:not(:disabled) { background: color-mix(in oklab, var(--ink), transparent 92%); }
+.btn.icon { width: 34px; padding: 0 !important; }
+.btn svg { flex: none; }
+.btn[aria-pressed='true'], .btn.quiet[aria-pressed='true']:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.field { width: 100%; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); }
+textarea.field { padding: 8px 10px; resize: vertical; }
+.dim { color: var(--dim); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (pointer: coarse) { .btn { min-height: 42px; } .btn.icon { width: 42px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
