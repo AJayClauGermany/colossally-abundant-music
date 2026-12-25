@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { amChoices } from '../../core/abundant/choices';
   import { amHelp } from '../../core/abundant/help';
   import { amSchema, type AmProp } from '../../core/abundant/settings';
+  import Pick from '../controls/Pick.svelte';
   import { tip } from '../help/tips.svelte';
   import Icon from '../Icon.svelte';
   import SettingRow from './SettingRow.svelte';
@@ -35,7 +37,7 @@
   </div>
   <div class="ctl">
     {#if prop.t === 3}<input {id} type="checkbox" checked={!!value} onchange={(e) => onchange(e.currentTarget.checked)} />
-    {:else if prop.e && (prop.t === 0 || prop.t === 1)}<select {id} class="field" {value} onchange={(e) => onchange(amSchema.enums[prop.e!][e.currentTarget.selectedIndex][0])}>{#each amSchema.enums[prop.e] ?? [] as [n, name] (n)}<option value={n}>{name}</option>{/each}</select>
+    {:else if prop.e && (prop.t === 0 || prop.t === 1)}<Pick {id} label={prop.c} options={amChoices(prop.e)} {value} {onchange} />
     {:else if prop.t === 0 || prop.t === 1}<input {id} class="field mono num" type="number" step={prop.t === 0 ? 1 : 'any'} min={prop.min} max={prop.max} {value} onchange={(e) => onchange(clean(e.currentTarget.valueAsNumber))} />
     {:else if prop.t === 2}<input {id} class="field mono" value={value ?? ''} placeholder="Follows the main seed" onchange={(e) => (e.currentTarget.value.trim() ? onchange(e.currentTarget.value.trim()) : onreset ? onreset() : onchange(''))} />
     {:else if prop.t === 6 || prop.t === 9}<input {id} class="field mono" value={show(value)} onchange={(e) => onchange(nums(e.currentTarget.value))} />

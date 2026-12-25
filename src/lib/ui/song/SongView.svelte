@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { menuOf } from '../../core/abundant/choices';
+  import { optionWords } from '../../core/choices';
   import { GM } from '../../core/gm';
   import { getDef } from '../../core/graph';
   import { REROLL_NAMES, rerollSeeds } from '../../core/nodes/abundant';
@@ -7,30 +9,40 @@
   import { app } from '../../state/app.svelte';
   import { trackColor } from '../colors';
   import Fader from '../controls/Fader.svelte';
+  import Pick from '../controls/Pick.svelte';
   import Param from '../controls/Param.svelte';
   import Icon from '../Icon.svelte';
   import { tip, type Tip } from '../help/tips.svelte';
-  import SeedHead from './SeedHead.svelte';
+  import { keysOf } from '../keys/commands';
+  import { download, fileName } from '../../state/files';
+  import Stage from '../views/Stage.svelte';
+  import Timeline from '../views/Timeline.svelte';
+  import { LOOKS, lookOf } from '../views/views';
 
-  /** What each “reroll one part” button does to the song. */
-  const REROLL: Record<string, string> = {
-    Melody: 'A new tune over the same chords, bass and drums.',
-    Harmony: 'New chords. Every part follows them, so a lot moves.',
-    Bass: 'A new bassline under the same song.',
-    'Inner voices': 'New patterns for the parts between tune and bass.',
-    Drums: 'A new drummer in the same band.',
-    Instruments: 'The same notes, played by other instruments.',
-    Structure: 'A new order of sections, with a new way of building up.',
-    'Key and scale': 'A new home note and mood. Bars may count differently too.',
-    Tempo: 'A new speed.',
-    Effects: 'New movement in the sound. The notes stay the same.',
-  };
   const abundantTip = (text: string, tryIt?: string): Tip => ({ text, tryIt, side: 'left' });
   const main = $derived(app.mainSeed);
   const seed = $derived(main ? String(app.param(main.id, main.key)) : '');
   const composer = $derived(app.composer);
   const settings = $derived((composer ? app.param(composer.id, 'settings') : {}) as Settings);
   const song = $derived(app.song);
+  /** What is on screen: the song, or whatever is being listened to instead */
+  const seen = $derived(app.listening ? app.heard : song);
+  const look = $derived(lookOf(app.look));
+  const wide = $derived(!!app.wide[look.id]);
+  let stage = $state<Stage>();
+  const touch = matchMedia('(pointer: coarse)').matches;
+  function tabs(e: KeyboardEvent) {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    app.setLook(LOOKS[(LOOKS.indexOf(look) + by + LOOKS.length) % LOOKS.length].id);
+    const bar = (e.currentTarget as HTMLElement).parentElement!;
+    requestAnimationFrame(() => bar.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
+  }
+  async function shoot() {
+    const blob = await stage?.picture(`${app.doc.name}${seed ? `   seed ${seed}` : ''}`);
+    if (blob) download(new Uint8Array(await blob.arrayBuffer()), `${fileName(`${app.doc.name} ${look.name}`)}.png`, 'image/png');
+  }
   const put = (s: Settings, drop: string[] = []) => {
     const next = { ...settings, ...s };
     for (const k of drop) delete next[k];
@@ -48,11 +60,12 @@
   });
   const key = $derived(settings.setScaleBaseNote ? (Number(settings.scaleBaseNote ?? 60) % 12) : -1);
   const tempo = $derived((settings.tempoRange as number[] | undefined) ?? [60, 140]);
-  const BANDS = ['acoustic', 'electric', 'electronic'];
+  const BANDS = ['Acoustic', 'Electric', 'Electronic'];
   const band = $derived.by(() => {
-    const on = BANDS.filter((k) => settings[`${k}Likelihood`] === 1);
-    return on.length === 1 ? on[0] : 'any';
+    const on = BANDS.filter((k) => settings[`${k.toLowerCase()}Likelihood`] === 1);
+    return on.length === 1 ? on[0] : 'Any';
   });
+  const basics = (k: string) => menuOf('am-basics', k, getDef('am-basics')!.params[k]);
   const only = (names: string[], on: string) => Object.fromEntries(names.map((n) => [n, +(n === on)]));
 
   const groups = REROLL_NAMES.map((n) => ({ name: n, keys: Object.keys(rerollSeeds(n, 1)) }));
@@ -81,9 +94,17 @@
   const usesBpm = $derived(output && !app.wired.has(`${output.id}.timing`));
 </script>
 
-<div class="view scroll">
+<div class={['view scroll', { wide }]}>
   <section class="bloom" aria-label="The song">
-    {#if song}<SeedHead {song} live />{:else}<div class="none"><p>{app.busy ? 'Composing…' : 'Nothing is plugged into Listen yet, so there is no song to show.'}</p>{#if !app.busy}<button class="btn sun" onclick={() => app.setView('nodes')}>Open the nodes</button>{/if}</div>{/if}
+    {#if seen}
+      <div class="bar">
+        <div class="looks scroll" role="tablist" aria-label="Ways to see the song">{#each LOOKS as l (l.id)}<button role="tab" aria-selected={l === look} tabindex={l === look ? 0 : -1} onclick={() => app.setLook(l.id)} onkeydown={tabs} {@attach tip(l === look ? undefined : { title: l.name, text: l.read, more: `${keysOf('look')} goes to the next one.` })} {@attach (el) => { if (l === look) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}>{l.name}</button>{/each}</div>
+        {#if stage}<button class="btn quiet icon" onclick={shoot} aria-label="Save this picture" {@attach tip({ text: 'Save this picture', more: 'The seed is written under it, so anyone can grow the same song.' })}><Icon name="download" size={17} /></button>{/if}
+        <button class="btn quiet widen" onclick={() => app.setWide(!wide)} {@attach tip({ text: wide ? 'Bring the settings back' : 'Give the picture the whole page', keys: keysOf('wide') })}><Icon name="wide" size={17} />{wide ? 'Show settings' : 'Hide settings'}</button>
+      </div>
+      <div class={['pic', look.id]}>{#if look.make}{#key look}<Stage bind:this={stage} song={seen} {look} live />{/key}{:else}<Timeline song={seen} />{/if}</div>
+      <p class="read dim">{(touch && look.touch) || look.read}</p>
+    {:else}<div class="none"><p>{app.busy ? 'Composing…' : 'Nothing is plugged into Listen yet, so there is no song to show.'}</p>{#if !app.busy}<button class="btn sun" onclick={() => app.setView('nodes')}>Open the nodes</button>{/if}</div>{/if}
   </section>
 
   <section class="panel">
@@ -102,10 +123,10 @@
     {#if composer}
       <h3>The basics</h3>
       <div class="grid">
-        <label {@attach tip(abundantTip('Major sounds bright, minor sounds sad.', 'Switch it while the song plays.'))}><span>Mood</span><select class="field" value={scale} onchange={(e) => { const v = e.currentTarget.value; put(v === 'Either' ? {} : { majorScaleLikelihood: +(v === 'Major'), minorScaleLikelihood: +(v === 'Minor') }, v === 'Either' ? ['majorScaleLikelihood', 'minorScaleLikelihood'] : []); }}><option value="Either">Major or minor</option><option>Major</option><option>Minor</option></select></label>
-        <label {@attach tip(abundantTip('The home note. Moves everything up or down, but the tune keeps its shape.'))}><span>Key</span><select class="field" value={key} onchange={(e) => { const v = +e.currentTarget.value; put(v < 0 ? {} : { setScaleBaseNote: true, scaleBaseNote: 60 + v }, v < 0 ? ['setScaleBaseNote', 'scaleBaseNote'] : []); }}><option value={-1}>Any</option>{#each NOTE_NAMES as n, i (n)}<option value={i}>{n}</option>{/each}</select></label>
-        <label {@attach tip(abundantTip('How many beats before “one” comes round again. 4 is most pop, 3 is a waltz, 2 is a march.', 'Set it to 3 and tap along.'))}><span>Beats per bar</span><select class="field" value={meter} onchange={(e) => { const v = e.currentTarget.value; const ks = [2, 3, 4].map((k) => `timeSignature${k}Likelihood`); put(v === 'Any' ? {} : only(ks, `timeSignature${v}Likelihood`), v === 'Any' ? ks : []); }}><option>Any</option><option>2</option><option>3</option><option>4</option></select></label>
-        <label {@attach tip(abundantTip('Which kind of band plays it. The notes stay the same.'))}><span>Instruments</span><select class="field" value={band} onchange={(e) => { const v = e.currentTarget.value; const ks = BANDS.map((b) => `${b}Likelihood`); put(v === 'any' ? {} : only(ks, `${v}Likelihood`), v === 'any' ? ks : []); }}><option value="any">Any</option><option value="acoustic">Acoustic</option><option value="electric">Electric</option><option value="electronic">Electronic</option></select></label>
+        <div {@attach tip(abundantTip('Major sounds bright, minor sounds sad.', 'Switch it while the song plays.'))}><span>Mood</span><Pick label="Mood" options={basics('scale')} value={scale} normal="Either" onchange={(v) => put(v === 'Either' ? {} : { majorScaleLikelihood: +(v === 'Major'), minorScaleLikelihood: +(v === 'Minor') }, v === 'Either' ? ['majorScaleLikelihood', 'minorScaleLikelihood'] : [])} /></div>
+        <div {@attach tip(abundantTip('The home note. Moves everything up or down, but the tune keeps its shape.'))}><span>Key</span><Pick label="Key" options={basics('key')} value={key} normal={-1} onchange={(v) => put(Number(v) < 0 ? {} : { setScaleBaseNote: true, scaleBaseNote: 60 + Number(v) }, Number(v) < 0 ? ['setScaleBaseNote', 'scaleBaseNote'] : [])} /></div>
+        <div {@attach tip(abundantTip('How many beats before “one” comes round again. 4 is most pop, 3 is a waltz, 2 is a march.', 'Set it to 3 and tap along.'))}><span>Beats per bar</span><Pick label="Beats per bar" options={basics('meter')} value={meter} normal="Any" onchange={(v) => { const ks = [2, 3, 4].map((k) => `timeSignature${k}Likelihood`); put(v === 'Any' ? {} : only(ks, `timeSignature${v}Likelihood`), v === 'Any' ? ks : []); }} /></div>
+        <div {@attach tip(abundantTip('Which kind of band plays it. The notes stay the same.'))}><span>Instruments</span><Pick label="Instruments" options={basics('band')} value={band} normal="Any" onchange={(v) => { const ks = BANDS.map((b) => `${b.toLowerCase()}Likelihood`); put(v === 'Any' ? {} : only(ks, `${String(v).toLowerCase()}Likelihood`), v === 'Any' ? ks : []); }} /></div>
       </div>
       <div class="faders">
         <Fader label="Slowest tempo" explain={() => ({ title: 'Slowest tempo', text: 'The seed picks a speed between these two. Set both the same to choose it yourself.', ends: ['calm', 'quick'], side: 'left' })} value={tempo[0]} min={30} max={240} whole def={60} onchange={(v) => put({ tempoRange: [v, Math.max(v, tempo[1])] })} />
@@ -116,7 +137,7 @@
       <h3>Keep the song, reroll one part</h3>
       <div class="chips">
         {#each groups as g (g.name)}
-          <span class={['chip', { own: isOwn(g.keys) }]}><button onclick={() => put(rerollSeeds(g.name, 1 + Math.floor(Math.random() * 1e9)))} {@attach tip({ title: g.name, text: REROLL[g.name] ?? `New dice for ${g.name.toLowerCase()} only.` })}><Icon name="dice" size={14} />{g.name}</button>{#if isOwn(g.keys)}<button class="x" onclick={() => put({}, g.keys)} aria-label="Put {g.name.toLowerCase()} back" {@attach tip('Put it back')}><Icon name="close" size={13} /></button>{/if}</span>
+          <span class={['chip', { own: isOwn(g.keys) }]}><button onclick={() => put(rerollSeeds(g.name, 1 + Math.floor(Math.random() * 1e9)))} {@attach tip({ title: g.name, text: optionWords('am-seeds', 'what', g.name) ?? `New dice for ${g.name.toLowerCase()} only.` })}><Icon name="dice" size={14} />{g.name}</button>{#if isOwn(g.keys)}<button class="x" onclick={() => put({}, g.keys)} aria-label="Put {g.name.toLowerCase()} back" {@attach tip('Put it back')}><Icon name="close" size={13} /></button>{/if}</span>
         {/each}
       </div>
 
@@ -147,9 +168,19 @@
 
 <style>
   .view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); height: 100%; }
-  .bloom { position: sticky; top: 0; display: grid; place-items: center; height: calc(100dvh - 56px - var(--dock) - 2px); padding: 26px; container-type: size; }
-  .bloom > :global(.head) { width: min(100cqw - 20px, 100cqh - 20px); }
-  .none { text-align: center; max-width: 300px; display: grid; gap: 14px; justify-items: center; color: var(--dim); }
+  .view.wide { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+  .wide .panel { display: none; }
+  .bloom { position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; height: calc(100dvh - 56px - var(--dock) - 2px); padding: 12px 18px 12px 20px; }
+  .bar { display: flex; align-items: center; gap: 4px; }
+  .looks { display: flex; gap: 2px; margin-right: auto; min-width: 0; scrollbar-width: none; }
+  .looks button { flex: none; min-height: 32px; padding: 0 11px; border: 0; border-radius: 8px; background: none; color: var(--dim); font-weight: 550; }
+  .looks button:hover { color: var(--ink); background: color-mix(in oklab, var(--ink), transparent 93%); }
+  .looks button[aria-selected='true'] { background: var(--ink); color: var(--panel); }
+  .looks button:focus-visible { outline-offset: -2px; }
+  .bar > .btn { flex: none; }
+  .pic { flex: 1; min-height: 0; }
+  .read { font-size: 13px; text-align: center; text-wrap: balance; }
+  .none { margin: auto; text-align: center; max-width: 300px; display: grid; gap: 14px; justify-items: center; color: var(--dim); }
   .panel { padding: 26px 28px 40px 12px; }
   .title { display: block; width: 100%; border: 0; background: none; padding: 0 0 10px; font: 700 26px/1.1 var(--display); letter-spacing: -0.02em; text-overflow: ellipsis; }
   .seedbox { display: flex; align-items: baseline; gap: 12px; padding: 8px 16px; border-radius: 12px; background: var(--raise); border: 1px solid var(--line); }
@@ -161,7 +192,7 @@
   .hint { font-size: 13px; }
   h3 { margin: 26px 0 10px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
-  .grid label span { display: block; font-size: 12.5px; color: var(--dim); margin-bottom: 2px; }
+  .grid div > span { display: block; font-size: 12.5px; color: var(--dim); margin-bottom: 2px; }
   .faders { display: grid; gap: 6px; margin-top: 10px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); overflow: hidden; }
@@ -183,8 +214,13 @@
   li i { width: 10px; height: 10px; border-radius: 50%; }
   @media (max-width: 860px) {
     .view { grid-template-columns: minmax(0, 1fr); }
-    .bloom { position: static; height: auto; padding: 14px 14px 0; container-type: inline-size; }
-    .bloom > :global(.head) { width: min(100cqw, 46dvh); }
+    .view, .view.wide { overflow: auto; }
+    .wide .panel { display: block; }
+    .widen { display: none; }
+    .bloom { position: static; height: auto; padding: 8px 14px 0; }
+    .pic { flex: none; height: 46dvh; }
+    .pic.timeline { height: 58dvh; }
+    .looks button { min-height: 40px; }
     .none { padding: 40px 0; }
     .panel { padding: 14px 16px 30px; }
   }

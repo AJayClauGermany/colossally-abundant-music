@@ -55,6 +55,9 @@ const store = {
 export class App {
   doc = $state.raw<Doc>(abundantDoc());
   view = $state<View>('song');
+  /** Which picture the Song page shows, and which of them have the page to themselves */ look = $state(store.get('look', 'petals'));
+  wide = $state.raw<Record<string, boolean>>(store.get('wide', { timeline: true }));
+  /** Pixels per beat in the timeline. 0 fits the whole song. */ zoom = $state(store.get('zoom', 0));
   dialog = $state<Dialog>(null);
   /** Which Abundant Music node the settings window is open for */ settingsFor = $state<string | null>(null);
   selection = $state.raw<string[]>([]);
@@ -161,6 +164,18 @@ export class App {
   setView(v: View) {
     this.view = v;
     store.set('view', v);
+  }
+  setLook(id: string) {
+    this.look = id;
+    store.set('look', id);
+  }
+  setWide(on: boolean) {
+    this.wide = { ...this.wide, [this.look]: on };
+    store.set('wide', this.wide);
+  }
+  setZoom(z: number) {
+    this.zoom = z;
+    store.set('zoom', z);
   }
   /** Swaps in a whole new document. */
   open(doc: Doc, keepPast = false) {
@@ -405,10 +420,12 @@ export class App {
       this.info = r.nodes;
       this.explain(r.song);
       if (r.song !== undefined) {
+        const was = this.song;
         this.song = r.song;
         // A loop around a section that no longer exists would only confuse.
         const l = this.loop;
-        if (l && !this.song?.timing.sections.some((s) => s.t === l[0] && s.t + s.d === l[1])) this.setLoop(null);
+        const around = (s: Song | null) => !!l && !!s?.timing.sections.some((x) => x.t === l[0] && x.t + x.d === l[1]);
+        if (l && (l[1] > (this.song?.len ?? 0) || (around(was) && !around(this.song)))) this.setLoop(null);
       }
       if (this.listening) await this.hearNode();
       else if (r.song !== undefined) {

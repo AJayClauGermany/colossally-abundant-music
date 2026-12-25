@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DRUMS, GM, GM_GROUPS } from '../../core/gm';
+  import { menuOf } from '../../core/abundant/choices';
   import type { GNode, ParamDef } from '../../core/graph';
   import { wordsFor } from '../../core/help';
   import { app } from '../../state/app.svelte';
@@ -10,24 +10,28 @@
   import Fader from './Fader.svelte';
   import GridEdit from './GridEdit.svelte';
   import NotesEdit from './NotesEdit.svelte';
+  import Pick from './Pick.svelte';
 
   let { node, name, def }: { node: GNode; name: string; def: ParamDef } = $props();
   const driven = $derived(app.wired.has(`${node.id}.${name}`));
   const value = $derived(driven && app.info[node.id]?.driven[name] !== undefined ? app.info[node.id].driven[name] : (node.params[name] ?? def.def)) as any;
   const set = (v: unknown) => app.set(node.id, name, v);
   const list = (s: string) => s.split(/[\s,;]+/).map(Number).filter((x, i, a) => Number.isFinite(x) && a.length > 0).slice(0, 1024);
-  const optionOf = (o: string | readonly [string | number, string]) => (typeof o === 'string' ? ([o, o] as const) : o);
+  const menu = $derived(['choice', 'program', 'drum'].includes(def.kind) ? menuOf(node.type, name, def) : []);
+  const picked = $derived(menu.find((c) => c.value === value));
+  /** What each option would make of the notes that are really in the graph */
+  const tryAll = async () => (await app.engine.ask({ op: 'options', doc: { nodes: app.doc.nodes, edges: app.doc.edges }, node: node.id, key: name })).options ?? [];
   const rows = $derived(node.type === 'arrange' ? ['1', '2', '3', '4', '5', '6'] : undefined);
   /** What this knob does, what each end sounds like, and where it normally sits. */
   const explain = (): Tip => {
     const w = wordsFor(node.type, name, def);
     const wire = app.wired.get(`${node.id}.${name}`);
-    const normal = valueWords(def, def.def);
+    const normal = menu.find((c) => c.value === def.def)?.label ?? valueWords(def, def.def);
     const slides = def.kind === 'float' || def.kind === 'int';
     return {
       title: def.label, tag: wire ? 'turned by a wire' : undefined, text: w?.[0], ends: w && w.length > 1 ? [w[1]!, w[2]!] : undefined, side: 'right',
-      facts: wire ? [['Turned by', nodeName(app, wire.from)]] : undefined,
-      more: wire ? `Pull the wire off to set it by hand.` : slides ? `Normally ${normal}. Double-click to put it back, or click the number to type.` : def.kind === 'seed' ? 'Press the dice until you like it. Undo takes you back.' : normal && ['choice', 'bool'].includes(def.kind) ? `Normally ${normal}.` : undefined,
+      facts: [...(wire ? [['Turned by', nodeName(app, wire.from)] as [string, string]] : []), ...(picked?.about ? [[picked.label, picked.about] as [string, string]] : [])],
+      more: wire ? `Pull the wire off to set it by hand.` : slides ? `Normally ${normal}. Double-click to put it back, or click the number to type.` : def.kind === 'seed' ? 'Press the dice until you like it. Undo takes you back.' : menu.length ? `Normally ${normal}. Open the list to see what the others do.` : def.kind === 'bool' ? `Normally ${normal}.` : undefined,
     };
   };
   const changed = $derived(def.kind === 'json' ? Object.keys(value ?? {}).length : 0);
@@ -40,21 +44,10 @@
     <label><span>{def.label}</span><input class="mono" inputmode="numeric" disabled={driven} {value} onchange={(e) => set(Math.abs(parseInt(e.currentTarget.value, 10)) || 0)} onkeydown={(e) => e.stopPropagation()} /></label>
     {#if !driven}<button class="go" onclick={() => set(1 + Math.floor(Math.random() * 999999))} aria-label="Roll {def.label}" {@attach tip('Roll the dice for this one')}><Icon name="dice" size={16} /></button>{/if}
   </div>
-{:else if def.kind === 'choice'}
-  <label class="line nodrag nopan" {@attach tip(explain)}><span>{def.label}</span>
-    <select disabled={driven} {value} onchange={(e) => set(optionOf(def.options![e.currentTarget.selectedIndex])[0])}>
-      {#each def.options! as o (optionOf(o)[0])}<option value={optionOf(o)[0]}>{optionOf(o)[1]}</option>{/each}
-    </select></label>
+{:else if menu.length}
+  <div class="line nodrag nopan" {@attach tip(explain)}><span aria-hidden="true">{def.label}</span><Pick plain label={def.label} options={menu} {value} normal={def.def} disabled={driven} tryAll={def.kind === 'choice' ? tryAll : undefined} onchange={set} /></div>
 {:else if def.kind === 'bool'}
   <label class="line check nodrag nopan" {@attach tip(explain)}><span>{def.label}</span><input type="checkbox" disabled={driven} checked={!!value} onchange={(e) => set(e.currentTarget.checked)} /></label>
-{:else if def.kind === 'program'}
-  <label class="line nodrag nopan" {@attach tip(explain)}><span>{def.label}</span>
-    <select disabled={driven} {value} onchange={(e) => set(Number(e.currentTarget.value))}>
-      {#each GM_GROUPS as g, i (g)}<optgroup label={g}>{#each GM.slice(i * 8, i * 8 + 8) as n, k (k)}<option value={i * 8 + k}>{n}</option>{/each}</optgroup>{/each}
-    </select></label>
-{:else if def.kind === 'drum'}
-  <label class="line nodrag nopan" {@attach tip(explain)}><span>{def.label}</span>
-    <select disabled={driven} {value} onchange={(e) => set(Number(e.currentTarget.value))}>{#each Object.entries(DRUMS) as [n, d] (n)}<option value={+n}>{d}</option>{/each}</select></label>
 {:else if def.kind === 'numbers'}
   <label class="stack nodrag nopan" {@attach tip(explain)}><span class="sr">{def.label}</span><input class="mono" disabled={driven} value={(value as number[]).slice(0, 64).map((x) => Math.round(x * 1000) / 1000).join(' ')} onchange={(e) => set(list(e.currentTarget.value))} onkeydown={(e) => e.stopPropagation()} /></label>
 {:else if def.kind === 'bars'}
@@ -77,9 +70,7 @@
   .line, .stack { display: flex; align-items: center; gap: 6px; min-height: 26px; border-radius: 6px; background: var(--sunk); padding-left: 8px; font-size: 12.5px; }
   .line label { display: contents; }
   .line span { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 34px; }
-  .line input:not([type='checkbox']), .line select, .stack input { flex: 1; min-width: 0; height: 26px; border: 0; background: none; text-align: right; font-size: 12.5px; padding: 0 8px 0 0; text-overflow: ellipsis; }
-  .line select { padding-right: 4px; font-weight: 550; cursor: pointer; }
-  .line select option, .line select optgroup { background: var(--raise); color: var(--ink); text-align: left; }
+  .line input:not([type='checkbox']), .stack input { flex: 1; min-width: 0; height: 26px; border: 0; background: none; text-align: right; font-size: 12.5px; padding: 0 8px 0 0; text-overflow: ellipsis; }
   .text input { text-align: left !important; }
   .stack { padding: 0; }
   .stack input { text-align: left; padding: 0 8px; width: 100%; }

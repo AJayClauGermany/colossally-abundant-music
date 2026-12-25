@@ -12,7 +12,8 @@
   import Keys from './lib/ui/keys/Keys.svelte';
   import SongView from './lib/ui/song/SongView.svelte';
 
-  $effect(() => {
+  // Before anything is drawn, because the pictures read their colours from the page.
+  $effect.pre(() => {
     if (app.dark) document.documentElement.dataset.theme = 'dark';
     else delete document.documentElement.dataset.theme;
   });

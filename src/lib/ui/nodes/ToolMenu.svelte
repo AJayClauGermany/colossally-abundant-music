@@ -15,7 +15,7 @@
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const list: Row[] = pick
       ? allWires(...pick).slice(0, 24).map((o) => ({ id: `${o.fromPort}>${o.toPort}`, name: wireLabel(o), port: getDef(app.nodes.get(o.from)!.type)!.outputs[o.fromPort].type, run: () => app.commit(link(app.doc, o)) }))
-      : COMMANDS.filter((c) => !c.anywhere && c.id !== 'menu').map((c) => ({ id: c.id, name: c.name, keys: keysOf(c.id), head: c.group, off: !!c.can && !c.can(), run: c.run }));
+      : COMMANDS.filter((c) => !c.anywhere && !c.song && c.id !== 'menu').map((c) => ({ id: c.id, name: c.name, keys: keysOf(c.id), head: c.group, off: !!c.can && !c.can(), run: c.run }));
     const hits = list.filter((r) => words.every((w) => r.name.toLowerCase().includes(w)));
     if (pick) return hits;
     // What works right now comes first inside each group.
