@@ -6,13 +6,15 @@ import { formatForDisplay, type RegisterableHotkeyChord } from '@tanstack/svelte
 import { getDef } from '../../core/graph';
 import { connectAll, detach, merge, swapLinks, unused, upstream, downstream, type Merge } from '../../core/wrangle';
 import { app } from '../../state/app.svelte';
+import { LOOKS } from '../views/views';
 
 export interface Command {
   id: string;
   name: string;
   /** The first one is shown; the rest work too. */ keys?: RegisterableHotkeyChord[];
-  group: 'Everywhere' | 'Add and remove' | 'Wire up' | 'Listen and try' | 'Select and look';
+  group: 'Everywhere' | 'Song page' | 'Add and remove' | 'Wire up' | 'Listen and try' | 'Select and look';
   /** Works on every page rather than only on the canvas */ anywhere?: boolean;
+  /** Works only while the song is on screen */ song?: boolean;
   /** What it needs, for greying it out */ can?: () => boolean;
   /** Holding the key does it again and again */ repeat?: boolean;
   /** One line for the quick menu and Help */ about?: string;
@@ -47,6 +49,10 @@ function join(how: Merge) {
 function grow(way: typeof upstream) {
   app.selection = [...new Set([...chosen(), ...way(app.doc, chosen()).keys()])];
 }
+function turn(by: number) {
+  const at = LOOKS.findIndex((l) => l.id === app.look);
+  app.setLook(LOOKS[(at + by + LOOKS.length) % LOOKS.length].id);
+}
 /** Steps through the main choice of a node, such as the style of a drum beat. */
 function step(by: number) {
   const n = one();
@@ -66,6 +72,10 @@ export const COMMANDS: Command[] = [
   { id: 'save', name: 'Save', keys: ['Mod+S'], group: 'Everywhere', anywhere: true, run: () => app.save() },
   { id: 'compare', name: 'Hear before and after', keys: ['C'], group: 'Everywhere', anywhere: true, about: 'Swaps between the song as it is and as it was before your last change', can: () => !!app.change?.before, run: () => void app.hearBefore(!app.listening?.before) },
   { id: 'help', name: 'Help', keys: ['?', 'F1'], group: 'Everywhere', anywhere: true, run: () => (app.dialog = 'help') },
+
+  { id: 'look', name: 'Next picture', keys: ['V'], group: 'Song page', song: true, about: 'Petals, timeline, spiral and so on', run: () => turn(1) },
+  { id: 'lookback', name: 'Previous picture', keys: ['Shift+V'], group: 'Song page', song: true, run: () => turn(-1) },
+  { id: 'wide', name: 'Show or hide the settings', keys: ['W'], group: 'Song page', song: true, about: 'Gives the picture the whole page', run: () => app.setWide(!app.wide[app.look]) },
 
   { id: 'add', name: 'Add a node', keys: ['Shift+A', '/'], group: 'Add and remove', run: () => canvas.add?.() },
   { id: 'replace', name: 'Swap for another kind', keys: ['Shift+S'], group: 'Add and remove', about: 'Keeps the wires and knobs that still fit', can: () => !!one() && one()!.type !== 'note', run: () => canvas.replace?.() },

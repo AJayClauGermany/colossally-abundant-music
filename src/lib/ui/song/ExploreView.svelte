@@ -6,7 +6,7 @@
   import { EngineClient } from '../../state/worker-client';
   import Fader from '../controls/Fader.svelte';
   import Icon from '../Icon.svelte';
-  import SeedHead from './SeedHead.svelte';
+  import Stage from '../views/Stage.svelte';
   interface Kid { id: string; doc: Doc; song: Song | null; error?: string }
   const N = 8;
   // A separate engine, so trying variations does not disturb the main song's results.
@@ -76,7 +76,7 @@
       {const on = $derived(app.listening?.node === k.id)}
       <article class={{ on }}>
         <button class="pic" disabled={!k.song} aria-label={on ? 'Stop' : 'Play this variation'} onclick={() => k.song && app.tryOut(k.id, 'a variation', k.song)}>
-          {#if k.song}<SeedHead song={k.song} live={on} max={900} />{:else}<span class={['blank', { grow: !k.error }]}></span>{/if}
+          {#if k.song}<div class="round"><Stage song={k.song} live={on} max={900} /></div>{:else}<span class={['blank', { grow: !k.error }]}></span>{/if}
           <span class="go"><Icon name={on ? 'stop' : 'play'} size={22} /></span>
         </button>
         <div class="foot"><small class="dim">{k.error ? 'This one did not work' : describe(k)}</small><button class="btn" disabled={!k.song} onclick={() => keep(k)}>Keep</button></div>
@@ -99,6 +99,7 @@
   article.on { outline: 3px solid var(--sun); }
   .pic { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 50%; }
   .pic :global(canvas) { pointer-events: none; }
+  .round { width: 100%; aspect-ratio: 1; }
   .blank { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; background: var(--sunk); }
   .grow { animation: breathe 1.1s ease-in-out infinite alternate; }
   @keyframes breathe { from { scale: 0.86; } }

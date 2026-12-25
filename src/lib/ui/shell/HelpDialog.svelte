@@ -13,10 +13,10 @@
   {#if tab === 'how'}
     <div class="cols">
       <section>
-        <p class="lead">Point at anything to see what it does. Keep still a moment longer for more, and something to try. On a phone, press and hold.</p>
+        <p class="lead">Point at anything to see what it does, and open any list to see what every choice means. Keep still a moment longer for more, and something to try. On a phone, press and hold.</p>
         <label class="tick"><input type="checkbox" checked={tips.on} onchange={(e) => tips.setOn(e.currentTarget.checked)} />Explain things when I point at them</label>
         <label class="tick"><input type="checkbox" checked={app.showChanges} onchange={(e) => app.setShowChanges(e.currentTarget.checked)} />Tell me what each change did to the song</label>
-        <h3>Song</h3><p>Type any seed and press play. The seed decides everything: chords, tune, instruments, form. Same seed, same song. If only the drums bother you, reroll only the drums.</p>
+        <h3>Song</h3><p>Type any seed and press play. The seed decides everything: chords, tune, instruments, form. Same seed, same song. If only the drums bother you, reroll only the drums.</p><p>The tabs above the picture show the same song in seven ways. The timeline is the one to work in. The others are for looking, and each shows something the rest hide.</p>
         <h3>Nodes</h3><p>Numbers start on the left and become music on the right. Drag from one shape to a matching one to connect them. While you drag, everything that fits grows and the rest fades. Let go over empty space to see what could take the wire.</p><p>Any knob with a shape beside it can be turned by a wire, so random numbers can steer other random numbers.</p>
         <h3>Explore</h3><p>Eight relatives of the current song at a time. Keep one, and the next eight grow from it.</p>
       </section>

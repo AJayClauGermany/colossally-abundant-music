@@ -3,6 +3,7 @@ import '../core/nodes';
 import { Evaluator, getDef, type Doc, type GNode } from '../core/graph';
 import { abundantMidi } from '../core/abundant/engine';
 import { harmonySettings, mergeSettings } from '../core/abundant/settings';
+import { tryOptions } from '../core/options';
 import { previewsOf, type Preview } from '../core/preview';
 import { buildSong } from '../core/nodes/sound';
 import { voice } from '../core/nodes/kit';
@@ -18,9 +19,10 @@ export interface NodeInfo {
 export type Request =
   | { id: number; op: 'eval'; doc: Pick<Doc, 'nodes' | 'edges'> }
   | { id: number; op: 'listen'; doc: Pick<Doc, 'nodes' | 'edges'>; node: string; port?: string }
+  | { id: number; op: 'options'; doc: Pick<Doc, 'nodes' | 'edges'>; node: string; key: string }
   | { id: number; op: 'song'; doc: Pick<Doc, 'nodes' | 'edges'> }
   | { id: number; op: 'original'; doc: Pick<Doc, 'nodes' | 'edges'>; node: string };
-export type Reply = { id: number; error?: string; nodes?: Record<string, NodeInfo>; song?: Song | null; songKey?: string; midi?: Uint8Array };
+export type Reply = { id: number; error?: string; nodes?: Record<string, NodeInfo>; song?: Song | null; songKey?: string; options?: (Preview | null)[]; midi?: Uint8Array };
 
 const ev = new Evaluator();
 const sent = new Map<string, string>();
@@ -91,7 +93,8 @@ self.onmessage = (e: MessageEvent<Request>) => {
       const known = r && sent.get('song') === r.key;
       if (r) sent.set('song', r.key);
       reply({ nodes, songKey: r?.key ?? '', ...(known ? {} : { song: ((r?.out.song as unknown as Song) ?? null) as Song | null }) });
-    } else if (req.op === 'listen') reply({ song: listen(req) });
+    } else if (req.op === 'options') reply({ options: tryOptions(req.doc, req.node, req.key) });
+    else if (req.op === 'listen') reply({ song: listen(req) });
     else if (req.op === 'song') {
       const out = outputOf(req.doc.nodes);
       const r = out && ev.run(req.doc, [out.id]).get(out.id);

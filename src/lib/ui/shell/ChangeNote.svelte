@@ -29,7 +29,7 @@
 
 {#if shown && change}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class={['note', { inline, song: app.view === 'song' }]} role="status" onpointerenter={() => (held = true)} onpointerleave={() => (held = false)}>
+  <div class={['note', { inline, song: app.view === 'song' && !app.wide[app.look] }]} role="status" onpointerenter={() => (held = true)} onpointerleave={() => (held = false)}>
     {#if !diff}<p>{change.text}</p>
     {:else if diff.same}<p>It sounds the same as before.</p>
     {:else}
