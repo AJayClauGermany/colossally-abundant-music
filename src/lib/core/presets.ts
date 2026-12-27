@@ -1,5 +1,5 @@
 /** Ready-made graphs to start from. */
-import { addNode, emptyDoc, link, patchNode, tidy } from './doc';
+import { addNode, emptyDoc, link, pack, patchNode, tidy } from './doc';
 import { getDef, type Doc } from './graph';
 
 /** Tiny notation: nodes by name, then wires as "from.port>to.port". Ports may be left out when there is only one sensible choice. */
@@ -34,6 +34,8 @@ export interface Preset {
 
 export const abundantDoc = (seed = '12345', settings: Record<string, unknown> = {}): Doc =>
   build('Abundant song', { seed: ['seed', { value: seed }], am: ['abundant', { settings }], out: ['output', {}] }, ['seed>am.seed', 'am.all>out.tracks', 'am.timing>out.timing', 'am.h>out.h']);
+
+export const blankDoc = (): Doc => build('Untitled', { out: ['output'] }, []);
 
 export const PRESETS: Preset[] = [
   { id: 'abundant', name: 'Abundant Music', blurb: 'The original composer. Type a seed and get a whole song.', idea: 'Start here if you know the original site.', make: () => abundantDoc() },
@@ -138,6 +140,21 @@ export const PRESETS: Preset[] = [
       ),
   },
   {
+    id: 'relatives',
+    name: 'Child of two songs',
+    blurb: 'Two finished songs, folded into one node each. Their child takes bars from both.',
+    idea: 'Any song you have a link to can be a source.',
+    make: () =>
+      build(
+        'Child of two songs',
+        {
+          a: ['song', { src: { link: pack(abundantDoc('777')), name: 'Abundant song 777' } }, 'First parent'], b: ['song', { src: { link: pack(abundantDoc('2024')), name: 'Abundant song 2024' } }, 'Second parent'],
+          fit: ['fitchords', { to: 'Chord on the beat, scale between' }], child: ['breed', { how: 'Bar by bar', mix: 0.5 }], echo: ['echo', { after: 1.5, times: 1, fade: 0.45 }], out: ['output'],
+        },
+        ['b.melody>fit.notes', 'a.h>fit.h', 'a.melody>child.a', 'fit>child.b', 'child>echo.notes', 'a.h>echo.h', 'echo>out.tracks', 'a.rest>out.tracks', 'a.bass>out.tracks', 'b.drums>out.tracks', 'a.timing>out.timing', 'a.h>out.h'],
+      ),
+  },
+  {
     id: 'mood',
     name: 'Two mood sliders',
     blurb: 'Happy and lively. Everything else follows.',
@@ -184,5 +201,5 @@ export const PRESETS: Preset[] = [
         ['noise>song.x', 'rhythm>song.r', 'key.h>song.h', 'song>bells.notes', 'key.h>bells.h', 'root>low.x', 'slow>low.r', 'key.h>low.h', 'song>vio.notes', 'bells>pno.notes', 'low>drone.notes', 'vio>out.tracks', 'pno>out.tracks', 'drone>out.tracks'],
       ),
   },
-  { id: 'blank', name: 'Blank canvas', blurb: 'Just a Listen node. Build the rest yourself.', idea: 'For when you know what you want.', make: () => build('Untitled', { out: ['output'] }, []) },
+  { id: 'blank', name: 'Blank canvas', blurb: 'Just a Listen node. Build the rest yourself.', idea: 'For when you know what you want.', make: blankDoc },
 ];

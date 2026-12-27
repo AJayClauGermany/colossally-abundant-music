@@ -144,7 +144,7 @@ export function buildSong(clips: Clip[], timings: Timing[], harmony: Harmony | u
   const len = p.length === 'Chords' && harmony ? harmony.len : longest;
   const tracks: Track[] = [];
   const names = new Map<string, number>();
-  for (const c of clips) {
+  for (const [from, c] of clips.entries()) {
     const voices = c.voices?.length ? c.voices : [voice('Piano', 0)];
     const lists = voices.map((): Track['notes'] => []);
     // Only loop when it fits a whole number of times or is clearly shorter, so a hair's difference does not add a stray repeat.
@@ -166,7 +166,7 @@ export function buildSong(clips: Clip[], timings: Timing[], harmony: Harmony | u
       names.set(v.name, k);
       const name = k > 1 ? `${v.name} ${k}` : v.name;
       lists[i].sort((a, b) => a.t - b.t);
-      tracks.push({ ...v, ...(times > 1 && v.auto ? { auto: loopAuto(v, c.len, times) } : {}), name, id: name, notes: lists[i] });
+      tracks.push({ ...v, ...(times > 1 && v.auto ? { auto: loopAuto(v, c.len, times) } : {}), name, id: name, from, notes: lists[i] });
     });
   }
   const tempo = timings.find((t) => t.tempo.length);

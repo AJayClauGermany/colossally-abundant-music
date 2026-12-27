@@ -11,7 +11,7 @@
       if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: app.doc.name, url });
       else {
         await navigator.clipboard.writeText(url);
-        app.say('Link copied. It holds the whole song.');
+        app.say(app.named.length ? `Link copied. It names “${app.named[0].name}”, which others will need to have too.` : 'Link copied. It holds the whole song.');
       }
     } catch (e) {
       if ((e as Error).name !== 'AbortError') app.say('The link could not be copied. You can copy it from Export instead.');

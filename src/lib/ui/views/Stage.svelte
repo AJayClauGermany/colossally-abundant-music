@@ -108,7 +108,7 @@
 <div class="stage" bind:clientWidth={w} bind:clientHeight={h}>
   {#if live}
     <canvas bind:this={box} class={{ on: hit && hit.t >= 0 }} style:width="{w}px" style:height="{h}px" aria-label="{look?.name ?? 'Picture'} of the song. {look?.read ?? ''}" onpointermove={(e) => (hit = e.buttons ? null : find(e))} onpointerleave={() => (hit = null)} onpointerdown={press}></canvas>
-    {#if hit}<span class={['tip', { low: hit.y < 40 }]} style:left="{Math.max(110, Math.min(w - 110, hit.x))}px" style:top="{hit.y}px">{hit.text}</span>{/if}
+    {#if hit}<span class={['tip', { low: hit.y < 70 }]} style:left="{Math.max(Math.min(158, w / 2), Math.min(w - Math.min(158, w / 2), hit.x))}px" style:top="{hit.y}px">{hit.text}</span>{/if}
   {:else}<canvas bind:this={box} style:width="{w}px" style:height="{h}px" aria-hidden="true"></canvas>{/if}
 </div>
 
@@ -116,6 +116,6 @@
   .stage { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
   canvas { position: absolute; inset: 0; display: block; }
   .on { cursor: pointer; }
-  .tip { position: absolute; z-index: 2; translate: -50% calc(-100% - 12px); padding: 4px 9px; border-radius: 7px; background: var(--ink); color: var(--panel); font-size: 12px; white-space: nowrap; pointer-events: none; }
+  .tip { position: absolute; z-index: 2; translate: -50% calc(-100% - 12px); padding: 4px 9px; border-radius: 7px; background: var(--ink); color: var(--panel); font-size: 12px; line-height: 1.4; width: max-content; max-width: min(300px, calc(100% - 12px)); text-wrap: balance; pointer-events: none; }
   .tip.low { translate: -50% 16px; }
 </style>

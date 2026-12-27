@@ -1,13 +1,11 @@
 <script lang="ts">
   import { menuOf } from '../../core/abundant/choices';
   import { optionWords } from '../../core/choices';
-  import { GM } from '../../core/gm';
   import { getDef } from '../../core/graph';
   import { REROLL_NAMES, rerollSeeds } from '../../core/nodes/abundant';
-  import { NOTE_NAMES, SCALES } from '../../core/theory';
   import type { Settings } from '../../core/types';
   import { app } from '../../state/app.svelte';
-  import { trackColor } from '../colors';
+  import About from './About.svelte';
   import Fader from '../controls/Fader.svelte';
   import Pick from '../controls/Pick.svelte';
   import Param from '../controls/Param.svelte';
@@ -72,22 +70,6 @@
   const isOwn = (keys: string[]) => keys.length > 0 && keys.every((k) => k in settings);
   const changed = $derived(Object.keys(settings).length);
 
-  const facts = $derived.by(() => {
-    if (!song) return [];
-    const c = song.harmony?.chords[0];
-    const name = c && Object.entries(SCALES).find(([, s]) => s.length === c.scale.length && s.every((x, i) => x === c.scale[i]))?.[0];
-    const sec = (void app.player, app.audio.seconds(song.len));
-    const bpm = song.timing.tempo.map((t) => t.bpm);
-    const lo = Math.round(Math.min(...bpm));
-    const hi = Math.round(Math.max(...bpm));
-    return [
-      ...(c ? [['Starts in', `${NOTE_NAMES[c.key]} ${name?.toLowerCase() ?? ''}`]] : []),
-      ['Tempo', lo === hi ? `${lo} bpm` : `${lo} to ${hi} bpm`],
-      ['Beats per bar', String(song.timing.beatsPerBar)],
-      ...(app.listening ? [] : [['Length', `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`]]),
-      ['Notes', song.tracks.reduce((a, t) => a + t.notes.length, 0).toLocaleString('en')],
-    ];
-  });
   /** Nodes worth having on the front of a home-made graph. */
   const knobs = $derived(app.doc.nodes.filter((n) => ['seed', 'number', 'mood', 'words'].includes(n.type) && n.id !== main?.id));
   const output = $derived(app.doc.nodes.find((n) => n.type === 'output'));
@@ -158,11 +140,7 @@
 
     <button class="inside" onclick={() => app.setView('nodes')}><Icon name="nodes" size={22} /><span><b>See how it is wired</b><small>{app.doc.nodes.length} {app.doc.nodes.length === 1 ? 'node' : 'nodes'} on the canvas. Reroute the numbers, add your own.</small></span><Icon name="chevron" /></button>
 
-    {#if song}
-      <h3>About this song</h3>
-      <dl>{#each facts as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}</dl>
-      <ul>{#each song.tracks as t, i (t.id)}<li><i style:background={trackColor(i, app.dark)}></i>{t.name}{#if !t.drums && GM[t.program] !== t.name}<span class="dim">{GM[t.program]}</span>{/if}</li>{/each}</ul>
-    {/if}
+    {#if song}<About {song} />{/if}
   </section>
 </div>
 
@@ -206,12 +184,6 @@
   .inside span { flex: 1; }
   .inside b { display: block; font: 650 16px var(--display); }
   .inside small { display: block; opacity: 0.88; font-size: 13px; }
-  dl { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
-  dt { font-size: 12.5px; color: var(--dim); }
-  dd { margin: 0; font-weight: 600; }
-  ul { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 5px; }
-  li { display: flex; align-items: center; gap: 8px; }
-  li i { width: 10px; height: 10px; border-radius: 50%; }
   @media (max-width: 860px) {
     .view { grid-template-columns: minmax(0, 1fr); }
     .view, .view.wide { overflow: auto; }

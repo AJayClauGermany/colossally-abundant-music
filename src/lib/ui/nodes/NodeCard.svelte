@@ -20,7 +20,7 @@
   const all = $derived(node && def ? { ...Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.def])), ...node.params } : {});
   const params = $derived(Object.entries(def?.params ?? {}).filter(([k, d]) => (!d.when || d.when(all) || app.wired.has(`${id}.${k}`)) && (!d.more || node?.expanded || app.wired.has(`${id}.${k}`))));
   const hidden = $derived(Object.values(def?.params ?? {}).some((d) => d.more));
-  const dice = $derived(node?.type === 'seed' || Object.entries(def?.params ?? {}).some(([k, d]) => d.kind === 'seed' && !app.wired.has(`${id}.${k}`)));
+  const dice = $derived(node?.type === 'seed' || Object.entries(def?.params ?? {}).some(([k, d]) => d.kind === 'seed' && (!d.when || d.when(all)) && !app.wired.has(`${id}.${k}`)));
   const canHear = $derived(def && (node?.type === 'output' || outs.some(([, o]) => !['number', 'timing', 'settings'].includes(o.type))));
   const live = $derived(app.listening?.node === id);
   const first = $derived(outs.length ? app.previews[id]?.[outs[0][0]] : undefined);

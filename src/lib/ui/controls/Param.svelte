@@ -11,6 +11,7 @@
   import GridEdit from './GridEdit.svelte';
   import NotesEdit from './NotesEdit.svelte';
   import Pick from './Pick.svelte';
+  import SongPick from './SongPick.svelte';
 
   let { node, name, def }: { node: GNode; name: string; def: ParamDef } = $props();
   const driven = $derived(app.wired.has(`${node.id}.${name}`));
@@ -56,6 +57,8 @@
   <div {@attach tip(explain)}><GridEdit {value} {driven} rowNames={rows} onchange={set} /></div>
 {:else if def.kind === 'notes'}
   <div {@attach tip(explain)}><NotesEdit {value} onchange={set} /></div>
+{:else if def.kind === 'song'}
+  <div {@attach tip(explain)}><SongPick node={node.id} {value} /></div>
 {:else if def.kind === 'json'}
   <button class="open nodrag nopan" {@attach tip(explain)} onclick={() => { app.settingsFor = node.id; app.dialog = 'settings'; }}><Icon name="gear" size={15} /> All settings{changed ? ` (${changed} changed)` : ''}</button>
 {:else}

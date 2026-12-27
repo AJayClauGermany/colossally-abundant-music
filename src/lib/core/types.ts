@@ -93,6 +93,7 @@ export type Value = PortValues[PortType];
 /** A finished piece: what the player and the exporters work with. */
 export interface Track extends Voice {
   id: string;
+  /** Which wire into Listen it came along, counted from the top */ from?: number;
   notes: Note[];
 }
 export interface Song {

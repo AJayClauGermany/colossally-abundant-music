@@ -1,8 +1,6 @@
 <script lang="ts">
   import { render, toMp3, toStems, toWav, withMix } from '../../audio/export';
   import { bank } from '../../audio/player';
-  import { slim } from '../../core/doc';
-  import { songToMidi } from '../../core/midi';
   import { app } from '../../state/app.svelte';
   import { download, fileName } from '../../state/files';
   import Icon from '../Icon.svelte';
@@ -36,7 +34,7 @@
       if (!s.aborted) download(toWav(b), `${fileName(title)}.wav`, 'audio/wav');
     }),
     stems: () => run('stems', async (p, s) => {
-      const d = await toStems(mixed(), bank, songToMidi(mixed(), title), fileName(title), p, s);
+      const d = await toStems(mixed(), bank, app.midi(mixed(), title), fileName(title), p, s);
       if (!s.aborted) download(d, `${fileName(title)} stems.zip`, 'application/zip');
     }),
   };
@@ -49,8 +47,8 @@
     ['mp3', 'MP3', 'Small file for listening and sharing', audio.mp3],
     ['wav', 'WAV', 'Full quality, for editing', audio.wav],
     ['stems', 'Stems', 'Every track as its own WAV, plus the MIDI, in a zip', audio.stems],
-    ['midi', 'MIDI', 'The notes, for any music program', () => download(songToMidi(mixed(), title), `${fileName(title)}.mid`, 'audio/midi')],
-    ['project', 'Project', 'The graph itself, to open here again', () => download(JSON.stringify(slim(app.doc)), `${fileName(title)}.json`, 'application/json')],
+    ['midi', 'MIDI', 'The notes, for any music program. Bring it back here later and it still knows how it was made', () => download(app.midi(mixed(), title), `${fileName(title)}.mid`, 'audio/midi')],
+    ['project', 'Project', 'The graph itself, to open here again', () => download(app.project(), `${fileName(title)}.json`, 'application/json')],
   ];
 </script>
 
@@ -67,7 +65,8 @@
   </ul>
   <h3>Link</h3>
   <div class="link"><input class="field mono" readonly value={url} aria-label="Link to this song" onfocus={(e) => e.currentTarget.select()} /><button class="btn" onclick={async () => { try { await navigator.clipboard.writeText(url); app.say('Link copied'); } catch { app.say('Select the link and copy it by hand'); } }}><Icon name="copy" size={16} />Copy</button></div>
-  <p class="dim">The whole song is inside the link, so nothing is stored on a server. What you make is yours to use freely.</p>
+  {#if app.named.length}<p class="warn"><b>The link only names {app.named.length === 1 ? 'a MIDI file' : 'some MIDI files'}</b> ({app.named.map((f) => f.name).join(', ')}). Whoever opens it is asked to choose {app.named.length === 1 ? 'that file' : 'those files'}. To send everything at once, download the project.</p>
+  {:else}<p class="dim">The whole song is inside the link, so nothing is stored on a server. It can be opened, or pasted onto the canvas to use the song as one node. What you make is yours to use freely.</p>{/if}
 </Modal>
 
 <style>
@@ -78,5 +77,6 @@
   .prog { display: flex; align-items: center; gap: 6px; }
   progress { width: 120px; accent-color: var(--leaf); }
   .link { display: flex; gap: 8px; margin: 8px 0; }
+  .warn { padding: 9px 12px; border-radius: 9px; background: color-mix(in oklab, var(--sun), var(--panel) 78%); }
   .link input { font-size: 12px; }
 </style>

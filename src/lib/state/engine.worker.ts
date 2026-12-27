@@ -4,7 +4,9 @@ import { Evaluator, getDef, type Doc, type GNode } from '../core/graph';
 import { abundantMidi } from '../core/abundant/engine';
 import { harmonySettings, mergeSettings } from '../core/abundant/settings';
 import { tryOptions } from '../core/options';
+import { forget, provide } from '../core/songs';
 import { previewsOf, type Preview } from '../core/preview';
+import { makersOf, reach } from '../core/trace';
 import { buildSong } from '../core/nodes/sound';
 import { voice } from '../core/nodes/kit';
 import type { Clip, Harmony, PortType, Song, Timing } from '../core/types';
@@ -20,9 +22,11 @@ export type Request =
   | { id: number; op: 'eval'; doc: Pick<Doc, 'nodes' | 'edges'> }
   | { id: number; op: 'listen'; doc: Pick<Doc, 'nodes' | 'edges'>; node: string; port?: string }
   | { id: number; op: 'options'; doc: Pick<Doc, 'nodes' | 'edges'>; node: string; key: string }
+  | { id: number; op: 'reach'; doc: Pick<Doc, 'nodes' | 'edges'>; node: string }
+  | { id: number; op: 'files'; files: Record<string, string> }
   | { id: number; op: 'song'; doc: Pick<Doc, 'nodes' | 'edges'> }
   | { id: number; op: 'original'; doc: Pick<Doc, 'nodes' | 'edges'>; node: string };
-export type Reply = { id: number; error?: string; nodes?: Record<string, NodeInfo>; song?: Song | null; songKey?: string; options?: (Preview | null)[]; midi?: Uint8Array };
+export type Reply = { id: number; error?: string; nodes?: Record<string, NodeInfo>; song?: Song | null; songKey?: string; options?: (Preview | null)[]; /** For every track, the nodes it went through */ makers?: string[][]; reach?: { parts: string[]; tempo: boolean }; midi?: Uint8Array };
 
 const ev = new Evaluator();
 const sent = new Map<string, string>();
@@ -76,7 +80,14 @@ self.onmessage = (e: MessageEvent<Request>) => {
   const req = e.data;
   const reply = (r: Omit<Reply, 'id'>) => (self as unknown as Worker).postMessage({ id: req.id, ...r });
   try {
-    if (req.op === 'eval') {
+    if (req.op === 'files') {
+      for (const [id, packed] of Object.entries(req.files)) provide(id, packed);
+      // Whatever was missing a file may work now.
+      forget();
+      ev.clear();
+      sent.clear();
+      reply({});
+    } else if (req.op === 'eval') {
       const res = ev.run(req.doc);
       // Forget deleted nodes, so undoing the deletion sends their previews again.
       const here = new Set(req.doc.nodes.map((n) => n.id));
@@ -92,8 +103,9 @@ self.onmessage = (e: MessageEvent<Request>) => {
       const r = out && res.get(out.id);
       const known = r && sent.get('song') === r.key;
       if (r) sent.set('song', r.key);
-      reply({ nodes, songKey: r?.key ?? '', ...(known ? {} : { song: ((r?.out.song as unknown as Song) ?? null) as Song | null }) });
-    } else if (req.op === 'options') reply({ options: tryOptions(req.doc, req.node, req.key) });
+      reply({ nodes, makers: out ? makersOf(req.doc, res, out.id) : [], songKey: r?.key ?? '', ...(known ? {} : { song: ((r?.out.song as unknown as Song) ?? null) as Song | null }) });
+    } else if (req.op === 'reach') reply({ reach: reach(req.doc, ev, req.node) });
+    else if (req.op === 'options') reply({ options: tryOptions(req.doc, req.node, req.key) });
     else if (req.op === 'listen') reply({ song: listen(req) });
     else if (req.op === 'song') {
       const out = outputOf(req.doc.nodes);

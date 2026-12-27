@@ -42,7 +42,7 @@ export interface Doc {
   /** Mixer changes by track id, applied on top of the graph's result. */ mix: Record<string, TrackMix>;
 }
 
-export type ParamKind = 'float' | 'int' | 'seed' | 'choice' | 'bool' | 'text' | 'numbers' | 'bars' | 'grid' | 'notes' | 'program' | 'drum' | 'json';
+export type ParamKind = 'float' | 'int' | 'seed' | 'choice' | 'bool' | 'text' | 'numbers' | 'bars' | 'grid' | 'notes' | 'program' | 'drum' | 'json' | 'song';
 export interface ParamDef {
   kind: ParamKind;
   label: string;
@@ -227,12 +227,22 @@ export function hashText(s: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
+const topDown = (nodes: Map<string, GNode>) => (a: GEdge, b: GEdge) => a.toPort.localeCompare(b.toPort) || nodes.get(a.from)!.y - nodes.get(b.from)!.y || a.from.localeCompare(b.from) || a.fromPort.localeCompare(b.fromPort);
+/** The wires into a socket in the order their values arrive. */
+export const wiresInto = (doc: Pick<Doc, 'nodes' | 'edges'>, id: string, port: string): GEdge[] => {
+  const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
+  return doc.edges.filter((e) => e.to === id && e.toPort === port && nodes.has(e.from)).sort(topDown(nodes));
+};
+
 export class Evaluator {
   private cache = new Map<string, NodeResult>();
   constructor(private maxCache = 400) {}
+  clear() {
+    this.cache.clear();
+  }
 
   /** Runs every node that `targets` depend on (all nodes when omitted). */
-  run(doc: Pick<Doc, 'nodes' | 'edges'>, targets?: string[]): Map<string, NodeResult> {
+  run(doc: Pick<Doc, 'nodes' | 'edges'>, targets?: string[], tweak?: { /** Pretends one node gave something else */ id: string; how: (port: string, v: Value) => Value }): Map<string, NodeResult> {
     const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
     const into = new Map<string, GEdge[]>();
     for (const e of doc.edges) {
@@ -248,7 +258,8 @@ export class Evaluator {
       if (ready) return ready;
       if (visiting.has(id)) return { key: 'loop', out: {}, driven: {}, unit: {}, error: 'This wire makes a loop', ms: 0 };
       visiting.add(id);
-      const r = this.evalNode(nodes.get(id)!, into.get(id) ?? [], nodes, visit);
+      let r = this.evalNode(nodes.get(id)!, into.get(id) ?? [], nodes, visit);
+      if (tweak?.id === id) r = { ...r, key: `${r.key}~`, out: Object.fromEntries(Object.entries(r.out).map(([k, v]) => [k, v === undefined ? v : tweak.how(k, v as Value)])) };
       visiting.delete(id);
       done.set(id, r);
       return r;
@@ -268,7 +279,7 @@ export class Evaluator {
     let key = `${node.type}|${node.bypass ? 'b' : ''}`;
     let upstreamError = '';
     // A stable order makes multi inputs independent of the order wires were drawn in.
-    const sorted = edges.slice().sort((a, b) => a.toPort.localeCompare(b.toPort) || (nodes.get(a.from)!.y - nodes.get(b.from)!.y) || a.from.localeCompare(b.from) || a.fromPort.localeCompare(b.fromPort));
+    const sorted = edges.slice().sort(topDown(nodes));
     for (const e of sorted) {
       const src = visit(e.from);
       const sdef = getDef(nodes.get(e.from)!.type);
