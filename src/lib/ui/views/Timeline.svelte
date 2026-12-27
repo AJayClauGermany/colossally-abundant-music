@@ -190,7 +190,8 @@
     app.setZoom(px * by <= fit * 1.02 ? 0 : Math.min(120, px * by));
     queueMicrotask(() => scroller && ((scroller.scrollLeft = t * Math.max(fit, app.zoom) - at), scrolled()));
   }
-  const scrolled = () => ((left = scroller!.scrollLeft), (top = scroller!.scrollTop));
+  // A last scroll can still arrive after the view has gone.
+  const scrolled = () => { if (scroller) ((left = scroller.scrollLeft), (top = scroller.scrollTop)); };
   function wheel(e: WheelEvent) {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();

@@ -2,14 +2,16 @@
 import '../core/nodes';
 import { addNode, canLink, link, pack, paramOf, paste, patchNode, readDoc, remove, setParam, slim, splice, takeApart, tidy, unpack, vary, type Link, type VaryOptions } from '../core/doc';
 import { getDef, type Doc, type GEdge, type GNode, type TrackMix } from '../core/graph';
-import { abundantDoc } from '../core/presets';
+import { abundantDoc, blankDoc } from '../core/presets';
+import { addSong, exportMidi, filesOf, fold, importMidi, levelsOf, openUp, packedFile, readLink, type Source } from '../core/songs';
 import { compare, type Comparison } from '../core/compare';
 import { downstream, upstream } from '../core/wrangle';
 import type { Preview } from '../core/preview';
-import { clamp } from '../core/theory';
 import type { PortType, Song, Track } from '../core/types';
 import { Player, type PlayerState } from '../audio/player';
 import type { NodeInfo } from './engine.worker';
+import { fromAbundantFile } from './files';
+import { keep, takeIn } from './shelf';
 import { EngineClient } from './worker-client';
 
 export type View = 'song' | 'nodes' | 'explore';
@@ -66,6 +68,7 @@ export class App {
   /** The finished piece */ song = $state.raw<Song | null>(null);
   /** What the player has loaded: the song, or a single node being listened to */ heard = $state.raw<Song | null>(null);
   listening = $state.raw<{ node: string; port?: string; /** A variation being tried out instead of a node */ trial?: Song; label?: string; /** Playing the version before the last edit */ before?: boolean } | null>(null);
+  /** For every track of the song, the nodes its notes went through */ makers = $state.raw<string[][]>([]);
   busy = $state(false);
   player = $state<PlayerState>({ playing: false, loading: null });
   beat = $state(0);
@@ -218,6 +221,100 @@ export class App {
     const seed = d.nodes.find((n) => n.type === 'seed');
     if (plain && seed && d.nodes.some((n) => n.type === 'output' && !Object.keys(slim(d).nodes.find((x) => x.id === n.id)!.params).length)) return `${base}#seed=${encodeURIComponent(paramOf(seed, 'value'))}`;
     return `${base}#song=${pack(d)}`;
+  }
+  /** MIDI files the song needs that a link can only name */
+  readonly named = $derived(filesOf(this.doc));
+
+  // ---------------------------------------------------------------- songs as sources
+
+  /** Reads a MIDI file, a project, or a song of the original site, as something to put into a node. */
+  private async read(f: File): Promise<{ src: Source; doc?: Doc }> {
+    const name = f.name.replace(/\.[^.]+$/, '');
+    if (/\.midi?$/i.test(f.name)) {
+      const src = importMidi(new Uint8Array(await f.arrayBuffer()), name);
+      if ('file' in src && !keep(src.file)) this.say('Your browser’s storage is full, so this file is only here until you close the page');
+      return 'link' in src ? { src, doc: unpack(src.link) } : { src };
+    }
+    let x: unknown;
+    try {
+      x = JSON.parse(await f.text());
+    } catch {
+      throw new Error('That file could not be read. Try a song saved here, a MIDI file, or an Abundant Music song.');
+    }
+    const am = fromAbundantFile(x);
+    takeIn((x as { files?: unknown }).files);
+    const doc = am ? { ...abundantDoc(am.seed, am.settings), name: am.name || name } : readDoc(x);
+    return { src: { link: pack(doc), name: doc.name }, doc };
+  }
+  /** Turns a file into a source for a node, or says what is wrong with it. */
+  async sourceOf(f: File): Promise<Source | null> {
+    try {
+      return (await this.read(f)).src;
+    } catch (e) {
+      this.say((e as Error).message);
+      return null;
+    }
+  }
+  /** Fills a node with a song. The same file again may only bring back what was missing. */
+  setSource(id: string, src: Source) {
+    const old = this.param(id, 'src') as Source | null;
+    const lost = old && 'file' in old && this.info[id]?.error ? old : null;
+    this.set(id, 'src', src);
+    if (lost && 'file' in src && lost.file === src.file) this.evaluate();
+    else if (lost) this.say(`This is not the same music as “${lost.name}” was, so the song may sound different`, true);
+  }
+  /** Puts a song on the canvas as a node. */
+  addSource(src: Source, x: number, y: number) {
+    const [d, id] = addSong(this.doc, src, x, y);
+    this.commit(d);
+    this.selection = [id];
+    this.say(d.edges.length > this.doc.edges.length || d.edges.some((e) => e.from === id) ? `“${src.name}” is on the canvas and wired up` : `“${src.name}” is on the canvas. Wire any part of it into your song.`, true);
+  }
+  /** Opens a file as the whole song. */
+  async openFile(f: File): Promise<boolean> {
+    try {
+      const { src, doc } = await this.read(f);
+      const midi = 'file' in src || /\.midi?$/i.test(f.name);
+      this.open(doc ?? { ...addSong(blankDoc(), src, -340, 0)[0], name: src.name }, true);
+      this.say(!midi ? `Opened “${doc!.name}”` : doc ? 'This file remembers how it was made, so here is the whole graph, ready to change' : `Opened “${src.name}”. Its notes stay in this browser.`, true);
+      return true;
+    } catch (e) {
+      this.say((e as Error).message);
+      return false;
+    }
+  }
+  /** Opens a pasted link as the whole song. */
+  openLink(text: string): boolean {
+    const src = readLink(text);
+    if (!src || !('link' in src)) return false;
+    this.open(unpack(src.link), true);
+    this.say(`Opened “${src.name}”`, true);
+    return true;
+  }
+  /** Everything before Listen becomes one node. */
+  fold() {
+    this.commit(fold(this.doc));
+    this.selection = [];
+    this.fit++;
+    this.say('Your song is now one node. Add others next to it, or open it up again.', true);
+  }
+  /** Swaps a song for the nodes it is made of. */
+  openUp(id: string) {
+    const d = openUp(this.doc, id);
+    const stays = d.nodes.some((n) => n.id === id);
+    this.commit(d);
+    this.selection = [];
+    this.fit++;
+    this.say(stays ? 'Opened up. The folded node stays for the wires that take a single part.' : 'Opened up. These are the nodes that make it.', true);
+  }
+  /** The song as a MIDI file that can find its way back here. */
+  midi(song: Song, title: string): Uint8Array {
+    return exportMidi(song, title, this.doc);
+  }
+  /** The project as text, with the notes of any MIDI file it uses. */
+  project(): string {
+    const files = Object.fromEntries(this.named.flatMap((f) => (packedFile(f.id) ? [[f.id, packedFile(f.id)!]] : [])));
+    return JSON.stringify({ ...slim(this.doc), ...(Object.keys(files).length ? { files } : {}) });
   }
   say(text: string, undo = false) {
     clearTimeout(this.toastTimer);
@@ -418,6 +515,7 @@ export class App {
       this.previews = pv;
       this.spread(this.info, r.nodes);
       this.info = r.nodes;
+      this.makers = r.makers ?? [];
       this.explain(r.song);
       if (r.song !== undefined) {
         const was = this.song;
@@ -543,12 +641,7 @@ export class App {
   // ---------------------------------------------------------------- mixing
 
   /** What a track's fader ends up at, with solos and mutes taken into account. */
-  levels = (t: Track): { vol: number; pan: number } => {
-    const m = this.doc.mix[t.id] ?? {};
-    const solo = Object.values(this.doc.mix).some((x) => x.solo);
-    const on = !m.mute && (!solo || m.solo);
-    return { vol: on ? clamp(m.vol ?? t.vol, 0, 1) : 0, pan: m.pan ?? t.pan };
-  };
+  levels = (t: Track): { vol: number; pan: number } => levelsOf(this.doc.mix, t);
   setMix(id: string, patch: TrackMix) {
     const cur = { ...this.doc.mix[id], ...patch };
     for (const k of Object.keys(cur) as (keyof TrackMix)[]) if (cur[k] === undefined || cur[k] === false) delete cur[k];

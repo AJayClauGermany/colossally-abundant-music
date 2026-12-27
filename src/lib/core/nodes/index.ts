@@ -6,6 +6,7 @@ import './melody';
 import './drums';
 import './transform';
 import './structure';
+import './song';
 import './sound';
 import './abundant';
 import './notes';

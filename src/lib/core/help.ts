@@ -280,6 +280,9 @@ const OWN: Record<string, Words> = {
   'am-basics.hi': ['The fastest speed the seed may choose.', 'stays slow', 'may race'],
   'am-basics.band': ['Which kind of band plays it.'],
   'am-basics.drums': ['How loud the drums are.', 'no drums', 'full'],
+  'song.src': ['Where the song comes from: a link copied with Share, one you saved, a project, or a MIDI file. A MIDI file exported from here remembers the numbers it was made with.'],
+  'song.stray': ['At 0 it is exactly the song you put in. Further up you hear its relatives: first a sister, then a distant cousin.', 'the song itself', 'barely related'],
+  'song.seed': ['Picks which relative you get. Roll it to meet another one.'],
   'note.text': ['A note to yourself. It makes no sound.'],
 };
 
@@ -364,6 +367,7 @@ const TRY: Record<string, string> = {
   layer: 'Layer parts of 3 and 4 bars. They only line up every 12.',
   switch: 'Turn on the dice and set “Change every (beats)” to 16 beats.',
   evolve: 'Start from something very plain. The journey matters more than the start.',
+  song: 'Put in a song you like, send its melody into Breed as A, and breed it with a new tune.',
   instrument: 'Play a bassline on a music box.',
   randomsound: 'Wire it to “Sound” on several instruments and roll for a whole new band.',
   motion: 'Send a slow Wave to the filter of a long chord.',

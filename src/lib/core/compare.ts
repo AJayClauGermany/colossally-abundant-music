@@ -47,7 +47,7 @@ function noteDiff(a: Track[], b: Track[], hit: (t: number) => void): number {
 const grade = (x: number): Kind => (x < 0.0005 ? 'same' : x < 0.12 ? 'little' : x < 0.5 ? 'some' : 'lots');
 
 /** "Melody A" and "Melody B" are the same part as far as listeners care. */
-const family = (t: Track) => (t.drums ? 'Drums' : t.name.replace(/ [A-C]$/, ''));
+export const family = (t: Track) => (t.drums ? 'Drums' : t.name.replace(/ [A-C]$/, ''));
 function families(s: Song): Map<string, { tracks: Track[]; at: number }> {
   const r = new Map<string, { tracks: Track[]; at: number }>();
   s.tracks.forEach((t, i) => {

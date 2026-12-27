@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import '../src/lib/core/nodes';
 import { allDefs, canConvert, defaultParams, driveParam, Evaluator, NUMERIC, wouldLoop, type GEdge, type GNode, type NodeDef } from '../src/lib/core/graph';
 import { compile } from '../src/lib/core/formula';
+import { pack } from '../src/lib/core/doc';
+import { PRESETS } from '../src/lib/core/presets';
 import { Rng } from '../src/lib/core/rng';
 import type { Clip, Grid, Harmony, PortType, Rhythm, Song, Timing } from '../src/lib/core/types';
 
@@ -10,10 +12,12 @@ const SOURCE: Record<PortType, [string, string]> = {
   number: ['number', 'out'], numbers: ['random', 'out'], grid: ['automaton', 'out'], rhythm: ['phraserhythm', 'out'],
   notes: ['melody', 'out'], harmony: ['chordwalk', 'out'], timing: ['tempo', 'out'], settings: ['am-basics', 'out'],
 };
+/** What a node cannot do without, because it is chosen rather than wired. */
+const NEEDS: Record<string, Record<string, unknown>> = { song: { src: { link: pack(PRESETS.find((p) => p.id === 'drift')!.make()), name: 'Slow drift' } } };
 const mk = (id: string, type: string, params: Record<string, unknown> = {}): GNode => ({ id, type, x: 0, y: 0, params });
 
 function harness(def: NodeDef, params: Record<string, unknown>, optional: boolean) {
-  const nodes = [mk('it', def.type, params)];
+  const nodes = [mk('it', def.type, { ...params, ...NEEDS[def.type] })];
   const edges: GEdge[] = [];
   Object.entries(def.inputs).forEach(([port, d], i) => {
     if (d.optional && !optional) return;

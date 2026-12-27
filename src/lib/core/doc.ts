@@ -115,7 +115,7 @@ export function nodeHeight(n: GNode, edges: GEdge[]): number {
   const def = getDef(n.type);
   if (!def) return 80;
   const shown = Object.entries(def.params).filter(([k, d]) => (!d.when || d.when({ ...defaultParams(def), ...n.params })) && (!d.more || n.expanded || edges.some((e) => e.to === n.id && e.toPort === k)));
-  const tall: Record<string, number> = { bars: 86, grid: 120, notes: 130, json: 36 };
+  const tall: Record<string, number> = { bars: 86, grid: 120, notes: 130, json: 36, song: 78 };
   const rows = Object.keys(def.inputs).length * 24 + shown.reduce((a, [, d]) => a + (tall[d.kind] ?? 30), 0) + Object.keys(def.outputs).length * 24;
   return 96 + rows;
 }
@@ -293,7 +293,8 @@ export function readDoc(x: unknown): Doc {
   return { v: 1, name: String(d.name ?? 'Untitled').slice(0, 200), nodes, edges, mix: d.mix && typeof d.mix === 'object' ? d.mix : {} };
 }
 
-const b64 = {
+/** Bytes as text that is safe in a link. */
+export const b64 = {
   to: (u: Uint8Array) => btoa(Array.from(u, (c) => String.fromCharCode(c)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
   from: (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)),
 };

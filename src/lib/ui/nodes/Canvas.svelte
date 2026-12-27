@@ -2,6 +2,7 @@
   import { Background, BackgroundVariant, Controls, MiniMap, SvelteFlow, useSvelteFlow, type Connection, type Edge, type Node } from '@xyflow/svelte';
   import { untrack } from 'svelte';
   import { canLink, canSplice, NODE_W } from '../../core/doc';
+  import { readLink } from '../../core/songs';
   import { dissolve, replaceNode } from '../../core/wrangle';
   import { getDef, inputType } from '../../core/graph';
   import { app } from '../../state/app.svelte';
@@ -100,8 +101,11 @@
   const loose = (id: string) => !app.doc.edges.some((e) => e.from === id || e.to === id);
   let dragged = '';
   /** The canvas calls this from inside an effect. Untracked, or every selection made in code would be undone at once. */
+  const born = performance.now();
   const picked = ({ nodes: ns }: { nodes: Node[] }) =>
     untrack(() => {
+      // While it opens, the canvas reports that nothing is chosen, which would undo a choice made on another page.
+      if (!ns.length && performance.now() - born < 400) return;
       const ids = ns.map((n) => n.id);
       if ([...ids].sort().join() !== [...app.selection].sort().join()) app.selection = ids;
     });
@@ -166,6 +170,23 @@
     const cut = new Set(gesture?.hit ?? []);
     for (const el of pane?.querySelectorAll<HTMLElement>('.svelte-flow__edge') ?? []) el.classList.toggle('cut', cut.has(el.dataset.id!));
   });
+  /** A song from outside, as a file or a link, becomes a node. A song dropped on a song node fills that one. */
+  function bring(data: DataTransfer | null, e: Event, at: { x: number; y: number }): boolean {
+    const file = data?.files[0];
+    const link = file ? null : readLink(data?.getData('text/plain') || data?.getData('text/uri-list') || '');
+    if (!file && !link) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const over = nodeAt(at.x, at.y);
+    const p = flow.screenToFlowPosition(at);
+    void (async () => {
+      const src = link ?? (await app.sourceOf(file!));
+      if (!src) return;
+      if (over && e.type === 'drop' && app.nodes.get(over)?.type === 'song') app.setSource(over, src);
+      else app.addSource(src, p.x - NODE_W / 2, p.y - 40);
+    })();
+    return true;
+  }
   const onpage = (e: ClipboardEvent) => app.view === 'nodes' && !app.dialog && !typing(e);
   function copy(e: ClipboardEvent, cut: boolean) {
     if (!onpage(e) || !app.selection.length || getSelection()?.toString()) return;
@@ -180,12 +201,12 @@
   }
 </script>
 
-<svelte:window oncopy={(e) => copy(e, false)} oncut={(e) => copy(e, true)} onpaste={(e) => { if (onpage(e) && app.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); }} />
+<svelte:window oncopy={(e) => copy(e, false)} oncut={(e) => copy(e, true)} onpaste={(e) => { if (!onpage(e)) return; if (app.paste(e.clipboardData?.getData('text/plain') ?? '')) e.preventDefault(); else bring(e.clipboardData, e, here()); }} />
 
 <div class="wrap">
   {#if palette}<Palette ongrab={(t) => (dragged = t)} onadd={addFromList} onclose={() => (palette = false)} />{/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="pane" style:--wire={app.wiring ? `var(--w-${app.wiring.type})` : null} bind:this={pane} ondragover={(e) => { if (e.dataTransfer?.types.includes('application/x-cam-node')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; app.hotWire = wireAt(e.clientX, e.clientY, dragged); } }} ondragleave={() => (app.hotWire = null)} ondrop={(e) => { const t = e.dataTransfer?.getData('application/x-cam-node'); if (!t) return; e.preventDefault(); const w = wireAt(e.clientX, e.clientY, t); app.hotWire = null; if (w) { const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }); app.addOnWire(w, t, p.x - NODE_W / 2, p.y - 20); } else add(t, { x: e.clientX, y: e.clientY + 40 }); }}
+  <div class="pane" style:--wire={app.wiring ? `var(--w-${app.wiring.type})` : null} bind:this={pane} ondragover={(e) => { if (e.dataTransfer?.types.includes('application/x-cam-node')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; app.hotWire = wireAt(e.clientX, e.clientY, dragged); } else if (e.dataTransfer?.types.includes('Files') || e.dataTransfer?.types.includes('text/uri-list')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} ondragleave={() => (app.hotWire = null)} ondrop={(e) => { const t = e.dataTransfer?.getData('application/x-cam-node'); if (!t) return bring(e.dataTransfer, e, { x: e.clientX, y: e.clientY }); e.preventDefault(); const w = wireAt(e.clientX, e.clientY, t); app.hotWire = null; if (w) { const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }); app.addOnWire(w, t, p.x - NODE_W / 2, p.y - 20); } else add(t, { x: e.clientX, y: e.clientY + 40 }); }}
     onpointerdowncapture={press} oncontextmenu={(e) => { if (!typing(e)) e.preventDefault(); }} onpointermove={(e) => (mouse = { x: e.clientX, y: e.clientY })} onpointerleave={() => (mouse = null)}
     ondblclick={(e) => { if ((e.target as HTMLElement).classList.contains('svelte-flow__pane')) adding = { x: e.clientX, y: e.clientY, loose: null }; }}>
     <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} minZoom={0.12} maxZoom={1.8} zoomOnDoubleClick={false} forceColorMode={app.dark ? 'dark' : 'light'} connectionRadius={34} deleteKey={[]} multiSelectionKey={['Shift', 'Meta', 'Control']} selectionKey="Shift" panOnScroll={false} proOptions={{ hideAttribution: false }}
@@ -212,6 +233,7 @@
     </SvelteFlow>
     <div class="bar">
       {#if !palette}<button class="btn" onclick={() => (palette = true)}><Icon name="plus" size={16} />Add nodes</button>{/if}
+      <button class="btn" onclick={() => addFromList('song')} {@attach tip({ title: 'Add a song', text: 'Puts a whole song into one node: from a link, a MIDI file or your saved songs.', more: 'You can also paste a link or drop a file straight onto the canvas.' })}><Icon name="folder" size={16} />Add a song</button>
       <button class="btn" onclick={() => app.tidy()} {@attach tip({ text: 'Lines everything up, from left to right.', keys: keysOf('tidy'), title: 'Tidy up' })}><Icon name="tidy" size={16} />Tidy up</button>
       <button class="btn" onclick={() => app.roll()} {@attach tip({ title: 'Roll everything', text: 'New dice for every node. Lock the ones you want to keep.', keys: keysOf('rollall') })}><Icon name="dice" size={16} />Roll everything</button>
     </div>

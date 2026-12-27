@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { family } from '../../core/compare';
   import { getDef, inputType } from '../../core/graph';
   import { app } from '../../state/app.svelte';
   import { tryFor } from '../../core/help';
   import { tip } from '../help/tips.svelte';
   import { keysOf } from '../keys/commands';
   import Socket from '../Socket.svelte';
+  import { trackColor } from '../colors';
   import { inputLabel, nodeName, portType } from '../wires';
   import Icon from '../Icon.svelte';
   import Param from '../controls/Param.svelte';
@@ -30,6 +32,20 @@
         ].filter((l) => l.list.length)
       : [],
   );
+  /** Which parts of the finished song change when this node does, found by trying it */
+  let heard = $state.raw<{ parts: string[]; tempo: boolean } | null>(null);
+  $effect(() => {
+    const [id, song] = [node?.id, app.song];
+    void app.doc.edges;
+    if (!id || !song || node?.type === 'output' || node?.type === 'note') return void (heard = null);
+    let live = true;
+    const t = setTimeout(async () => {
+      const r = await app.engine.ask({ op: 'reach', doc: { nodes: app.doc.nodes, edges: app.doc.edges }, node: id });
+      if (live) heard = r.reach ?? null;
+    }, 260);
+    return () => ((live = false), clearTimeout(t));
+  });
+  const parts = $derived(new Map(app.song?.tracks.map((t, i) => [family(t), i] as const).reverse() ?? []));
   const setMode = (id: string, mode: 'fit' | 'raw') => app.commit({ ...app.doc, edges: app.doc.edges.map((e) => (e.id === id ? { ...e, mode } : e)) });
 </script>
 
@@ -49,9 +65,21 @@
       <button class="btn sun wide" onclick={() => app.takeApart(node.id)}><Icon name="split" size={16} />Take it apart</button>
       <p class="dim small">Gives melody, bass, drums and the rest their own wires, so you can rework each one. It sounds the same until you change something.</p>
     {/if}
+    {#if node.type === 'song' && node.params.src && 'link' in (node.params.src as object)}
+      <button class="btn sun wide" onclick={() => app.openUp(node.id)}><Icon name="split" size={16} />Open it up</button>
+      <p class="dim small">Replaces this node with everything inside it, so you can change how it is made.</p>
+    {/if}
+    {#if node.type === 'output' && app.doc.nodes.length > 2}
+      <button class="btn wide" onclick={() => app.fold()}><Icon name="nodes" size={16} />Fold the song into one node</button>
+      <p class="dim small">Everything before Listen becomes a single node. It sounds the same, takes less room, and is ready to be bred, echoed or layered with something else. You can open it up again.</p>
+    {/if}
     {#each Object.entries(def.params).filter(([k, d]) => !d.when || d.when(all) || app.wired.has(`${node.id}.${k}`)) as [k, d] (node.id + k)}
       <div class="param"><Param {node} name={k} def={d} /></div>
     {/each}
+    {#if heard}
+      <h3>You hear it in</h3>
+      <p class="heard">{#if heard.parts.length === parts.size && parts.size > 1}The whole song{:else}{#each heard.parts as name (name)}<span class="chip"><i style:background={trackColor(parts.get(name) ?? 0, app.dark)}></i>{name}</span>{/each}{/if}{#if heard.tempo}<span class="chip">Tempo</span>{/if}{#if !heard.parts.length && !heard.tempo}<span class="dim">Nothing right now. Its result does not reach Listen.</span>{/if}</p>
+    {/if}
     {#each links as l (l.title)}
       <h3>{l.title}</h3>
       <ul>{#each l.list as x (x.key)}<li><button onclick={() => (app.selection = [x.id])}><Socket type={x.type} />{nodeName(app, x.id)}<span class="dim">{x.at}</span></button></li>{/each}</ul>
@@ -92,6 +120,9 @@
   li button:hover { background: var(--sunk); }
   li span { margin-left: auto; font-size: 12px; }
   h3 { margin: 18px 0 8px; }
+  .heard { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 550; }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; }
   .wire { margin-bottom: 10px; font-size: 13px; }
   .two { display: flex; margin-top: 4px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
   .two button { flex: 1; height: 28px; border: 0; background: var(--raise); font-size: 12.5px; }

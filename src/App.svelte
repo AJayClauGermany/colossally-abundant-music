@@ -24,6 +24,8 @@
   const nodesView = () => import('./lib/ui/nodes/NodesView.svelte');
 </script>
 
+<!-- A file dropped anywhere opens as the song, unless something under it wanted it first. -->
+<svelte:window ondragover={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }} ondrop={(e) => { const f = e.dataTransfer?.files[0]; if (!f || e.defaultPrevented) return; e.preventDefault(); void app.openFile(f).then((ok) => ok && (app.dialog = null)); }} />
 <Keys />
 <TipLayer />
 
